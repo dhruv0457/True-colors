@@ -1,0 +1,122 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme inline {
+  --font-display: var(--font-display), system-ui, sans-serif;
+  --font-sans: var(--font-sans), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #F7F5EE;
+    color: #111827;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.bg-paper-dots {
+  background-color: #F7F5EE;
+  background-image: radial-gradient(rgba(17, 24, 39, 0.1) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Solid rough tactile press-and-snap hover/click interactions */
+.tactile-card {
+  border: 2px solid #111827;
+  box-shadow: 5px 5px 0px #111827;
+  transition: transform 130ms cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 130ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.tactile-card:hover {
+  transform: translate(-2px, -3px);
+  box-shadow: 8px 8px 0px #111827;
+}
+
+.tactile-card:active {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0px #111827;
+}
+
+.tactile-btn {
+  border: 2px solid #111827;
+  box-shadow: 3px 3px 0px #111827;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2), background-color 140ms ease, color 140ms ease;
+}
+
+.tactile-btn:hover:not(:disabled) {
+  transform: translate(-1.5px, -2px);
+  box-shadow: 5px 5px 0px #111827;
+}
+
+.tactile-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 0px 0px 0px #111827;
+}
+
+.tactile-btn-lime {
+  border: 2px solid #111827;
+  box-shadow: 4px 4px 0px #D9F238;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2), background-color 140ms ease;
+}
+
+.tactile-btn-lime:hover:not(:disabled) {
+  transform: translate(-1.5px, -2px);
+  box-shadow: 6px 6px 0px #D9F238;
+}
+
+.tactile-btn-lime:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0px #D9F238;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes tc-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.tc-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: tc-marquee 30s linear infinite;
+  will-change: transform;
+}
+
+.tc-marquee-track:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-marquee-track {
+    animation: none;
+  }
+  .tactile-card,
+  .tactile-btn,
+  .tactile-btn-lime {
+    transition: none;
+  }
+  .tactile-card:hover,
+  .tactile-card:active,
+  .tactile-btn:hover:not(:disabled),
+  .tactile-btn:active:not(:disabled),
+  .tactile-btn-lime:hover:not(:disabled),
+  .tactile-btn-lime:active:not(:disabled) {
+    transform: none;
+  }
+}
