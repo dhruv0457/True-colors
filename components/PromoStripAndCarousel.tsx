@@ -124,7 +124,7 @@ export function SaleBannerCarousel({ banners }: { banners: PromoBanner[] }) {
     if (safeLength <= 1 || paused) return;
     const timer = setInterval(() => {
       setIndex((prev) => (prev + 1) % safeLength);
-    }, 5200);
+    }, 3500);
     return () => clearInterval(timer);
   }, [safeLength, paused]);
 
@@ -143,7 +143,10 @@ export function SaleBannerCarousel({ banners }: { banners: PromoBanner[] }) {
         className="relative rounded-2xl border-2 border-[#111827] shadow-[6px_6px_0px_#111827] overflow-hidden text-[#F7F5EE] transition-colors duration-200"
         style={{ backgroundColor: current.accentBg || '#172554' }}
       >
-        <div className="px-4 sm:px-8 lg:px-10 py-6 sm:py-8 lg:py-9 flex flex-col lg:flex-row lg:items-center justify-between gap-5 sm:gap-6">
+        <div
+          key={current.id}
+          className="tc-banner-blink px-4 sm:px-8 lg:px-10 py-6 sm:py-8 lg:py-9 flex flex-col lg:flex-row lg:items-center justify-between gap-5 sm:gap-6"
+        >
           <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5 max-w-3xl min-w-0">
             {current.imageDataUrl && (
               <div className="w-full sm:w-44 h-36 sm:h-32 rounded-xl border-2 border-[#111827] overflow-hidden bg-white shrink-0 shadow-[4px_4px_0px_#111827]">
@@ -159,7 +162,7 @@ export function SaleBannerCarousel({ banners }: { banners: PromoBanner[] }) {
               </div>
             )}
 
-            <div key={current.id} className="min-w-0">
+            <div className="min-w-0">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#D9F238] text-[#111827] border-2 border-[#111827] rounded-md text-[11px] font-mono font-extrabold uppercase tracking-wider">
                 <Tag className="w-3 h-3 shrink-0" />
                 <span>{current.badgeText}</span>
@@ -205,20 +208,32 @@ export function SaleBannerCarousel({ banners }: { banners: PromoBanner[] }) {
           </div>
         </div>
 
-        {/* Slide Indicator Dots */}
+        {/* Slide Indicator Dots with 3.5s Active Progress */}
         {safeLength > 1 && (
-          <div className="px-6 sm:px-10 pb-4 flex items-center gap-2">
-            {activeBanners.map((b, i) => (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => setIndex(i)}
-                aria-label={`View offer ${i + 1}: ${b.headline}`}
-                className={`h-2 rounded-full transition-all cursor-pointer ${
-                  i === activeIdx ? 'w-8 bg-[#D9F238]' : 'w-2 bg-white/35 hover:bg-white/60'
-                }`}
-              />
-            ))}
+          <div className="px-4 sm:px-8 lg:px-10 pb-4 flex items-center gap-2">
+            {activeBanners.map((b, i) => {
+              const isActive = i === activeIdx;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setIndex(i)}
+                  aria-label={`View offer ${i + 1}: ${b.headline}`}
+                  className={`relative h-2 rounded-full overflow-hidden transition-all cursor-pointer ${
+                    isActive ? 'w-10 bg-white/30' : 'w-2.5 bg-white/35 hover:bg-white/60'
+                  }`}
+                >
+                  {isActive && (
+                    <span
+                      key={`${b.id}-${paused ? 'paused' : 'live'}`}
+                      className={`absolute inset-0 rounded-full bg-[#D9F238] ${
+                        paused ? '' : 'tc-banner-progress'
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

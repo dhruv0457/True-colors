@@ -1710,6 +1710,13 @@ export default function LandingPageApp() {
             </button>
           </div>
         </div>
+        <div className="border-t border-white/10">
+          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-start">
+            <p className="text-[11px] font-mono text-[#94A3B8]">
+              Created by Dhruv Gupta
+            </p>
+          </div>
+        </div>
       </footer>
 
       {/* Toast Feedback */}
