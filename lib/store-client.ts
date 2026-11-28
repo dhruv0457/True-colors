@@ -1,4 +1,5 @@
 import {
+  DEFAULT_DESIGN_CONFIG,
   DEFAULT_LEGAL_CONFIG,
   DEFAULT_PROMO_CONFIG,
   PRODUCTS,
@@ -8,13 +9,20 @@ import {
   type CartItem,
   type CustomizationConfig,
   type Department,
+  type OrderPaymentStatus,
   type OrderRecord,
   type Product,
   type PromoConfig,
   type SerializedProduct,
   type StoreLegalConfig,
+  type StorefrontDesignConfig,
 } from './catalog';
 import type { OrderNotification } from '@/components/OrderAlertToast';
+import {
+  decryptSensitiveJson,
+  encryptSensitiveJson,
+  isEncryptedEnvelope,
+} from './pii-crypto';
 
 export interface UnifiedCustomerProfile {
   isSignedIn: boolean;
@@ -42,12 +50,17 @@ export const SHARED_STORAGE_KEYS = {
   catalog: 'vp_store_catalog_v1',
   legal: 'vp_store_legal_v1',
   promo: 'tc_promo_config_v1',
+  design: 'tc_storefront_design_v1',
   profile: 'tc_customer_profile_v1',
   legacyProfile: 'vp_store_profile_v1',
   notifications: 'vp_store_notifications_v1',
   browserAlerts: 'vp_store_browser_alerts_v1',
   recentSearches: 'tc_recent_searches_v1',
 };
+
+// In-memory decrypted mirror so synchronous UI reads stay instant while localStorage holds AES-256-GCM ciphertext
+let decryptedProfileCache: UnifiedCustomerProfile | null = null;
+const decryptedOrdersCache: Partial<Record<Department, OrderRecord[]>> = {};
 
 export function getStoreCartKey(store: Department): string {
   return `tc_cart_${store}_v1`;
@@ -134,19 +147,56 @@ export function saveStoredPromo(promo: PromoConfig): void {
   }
 }
 
+export function readStoredDesign(): StorefrontDesignConfig {
+  if (typeof window === 'undefined') return DEFAULT_DESIGN_CONFIG;
+  try {
+    const raw = window.localStorage.getItem(SHARED_STORAGE_KEYS.design);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<StorefrontDesignConfig>;
+      return {
+        ...DEFAULT_DESIGN_CONFIG,
+        ...parsed,
+        upi: {
+          ...DEFAULT_DESIGN_CONFIG.upi,
+          ...(parsed.upi ?? {}),
+        },
+      };
+    }
+  } catch {
+    // Ignore
+  }
+  return DEFAULT_DESIGN_CONFIG;
+}
+
+export function saveStoredDesign(design: StorefrontDesignConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SHARED_STORAGE_KEYS.design, JSON.stringify(design));
+  } catch {
+    // Ignore
+  }
+}
+
 export function readCustomerProfile(): UnifiedCustomerProfile {
   if (typeof window === 'undefined') return DEFAULT_CUSTOMER_PROFILE;
+  if (decryptedProfileCache) return decryptedProfileCache;
   try {
     const raw =
       window.localStorage.getItem(SHARED_STORAGE_KEYS.profile) ||
       window.localStorage.getItem(SHARED_STORAGE_KEYS.legacyProfile);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<UnifiedCustomerProfile>;
-      return {
+      const parsed = JSON.parse(raw) as unknown;
+      if (isEncryptedEnvelope(parsed)) {
+        return DEFAULT_CUSTOMER_PROFILE;
+      }
+      const plain = parsed as Partial<UnifiedCustomerProfile>;
+      const normalized: UnifiedCustomerProfile = {
         ...DEFAULT_CUSTOMER_PROFILE,
-        ...parsed,
-        isSignedIn: Boolean(parsed.isSignedIn || parsed.fullName?.trim()),
+        ...plain,
+        isSignedIn: Boolean(plain.isSignedIn || plain.fullName?.trim()),
       };
+      decryptedProfileCache = normalized;
+      return normalized;
     }
   } catch {
     // Ignore
@@ -154,13 +204,61 @@ export function readCustomerProfile(): UnifiedCustomerProfile {
   return DEFAULT_CUSTOMER_PROFILE;
 }
 
+export async function readCustomerProfileAsync(): Promise<UnifiedCustomerProfile> {
+  if (typeof window === 'undefined') return DEFAULT_CUSTOMER_PROFILE;
+  try {
+    const raw =
+      window.localStorage.getItem(SHARED_STORAGE_KEYS.profile) ||
+      window.localStorage.getItem(SHARED_STORAGE_KEYS.legacyProfile);
+    if (!raw) {
+      decryptedProfileCache = DEFAULT_CUSTOMER_PROFILE;
+      return DEFAULT_CUSTOMER_PROFILE;
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (isEncryptedEnvelope(parsed)) {
+      const decrypted = await decryptSensitiveJson<Partial<UnifiedCustomerProfile>>(parsed);
+      if (decrypted) {
+        const normalized: UnifiedCustomerProfile = {
+          ...DEFAULT_CUSTOMER_PROFILE,
+          ...decrypted,
+          isSignedIn: Boolean(decrypted.isSignedIn || decrypted.fullName?.trim()),
+        };
+        decryptedProfileCache = normalized;
+        return normalized;
+      }
+      return DEFAULT_CUSTOMER_PROFILE;
+    }
+
+    // Auto-migrate legacy plaintext profile into AES-256-GCM ciphertext
+    const plain = parsed as Partial<UnifiedCustomerProfile>;
+    const normalized: UnifiedCustomerProfile = {
+      ...DEFAULT_CUSTOMER_PROFILE,
+      ...plain,
+      isSignedIn: Boolean(plain.isSignedIn || plain.fullName?.trim()),
+    };
+    decryptedProfileCache = normalized;
+    saveCustomerProfile(normalized);
+    return normalized;
+  } catch {
+    return DEFAULT_CUSTOMER_PROFILE;
+  }
+}
+
 export function saveCustomerProfile(profile: UnifiedCustomerProfile): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(SHARED_STORAGE_KEYS.profile, JSON.stringify(profile));
-  } catch {
-    // Ignore
-  }
+  decryptedProfileCache = profile;
+  void encryptSensitiveJson(profile).then((envelope) => {
+    try {
+      if (envelope) {
+        window.localStorage.setItem(SHARED_STORAGE_KEYS.profile, JSON.stringify(envelope));
+      } else {
+        window.localStorage.setItem(SHARED_STORAGE_KEYS.profile, JSON.stringify(profile));
+      }
+      window.localStorage.removeItem(SHARED_STORAGE_KEYS.legacyProfile);
+    } catch {
+      // Ignore quota errors
+    }
+  });
 }
 
 export function readStoreCart(store: Department, catalog: Product[]): CartItem[] {
@@ -214,11 +312,48 @@ export function saveStoreCart(store: Department, cart: CartItem[]): void {
 
 export function readStoreOrders(store: Department): OrderRecord[] {
   if (typeof window === 'undefined') return [];
+  const cached = decryptedOrdersCache[store];
+  if (cached) return cached;
   try {
     const raw = window.localStorage.getItem(getStoreOrdersKey(store));
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as OrderRecord[]) : [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (isEncryptedEnvelope(parsed)) {
+      return [];
+    }
+    if (Array.isArray(parsed)) {
+      decryptedOrdersCache[store] = parsed as OrderRecord[];
+      return parsed as OrderRecord[];
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+export async function readStoreOrdersAsync(store: Department): Promise<OrderRecord[]> {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(getStoreOrdersKey(store));
+    if (!raw) {
+      decryptedOrdersCache[store] = [];
+      return [];
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (isEncryptedEnvelope(parsed)) {
+      const decrypted = await decryptSensitiveJson<OrderRecord[]>(parsed);
+      const list = Array.isArray(decrypted) ? decrypted : [];
+      decryptedOrdersCache[store] = list;
+      return list;
+    }
+    if (Array.isArray(parsed)) {
+      const list = parsed as OrderRecord[];
+      decryptedOrdersCache[store] = list;
+      // Auto-migrate plaintext orders into AES-256-GCM ciphertext
+      saveStoreOrders(store, list);
+      return list;
+    }
+    return [];
   } catch {
     return [];
   }
@@ -226,10 +361,76 @@ export function readStoreOrders(store: Department): OrderRecord[] {
 
 export function saveStoreOrders(store: Department, orders: OrderRecord[]): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(getStoreOrdersKey(store), JSON.stringify(orders));
-  } catch {
-    // Ignore
+  decryptedOrdersCache[store] = orders;
+  void encryptSensitiveJson(orders).then((envelope) => {
+    try {
+      if (envelope) {
+        window.localStorage.setItem(getStoreOrdersKey(store), JSON.stringify(envelope));
+      } else {
+        window.localStorage.setItem(getStoreOrdersKey(store), JSON.stringify(orders));
+      }
+    } catch {
+      // Ignore quota errors
+    }
+  });
+}
+
+export async function readAllStoresOrdersAsync(): Promise<OrderRecord[]> {
+  if (typeof window === 'undefined') return [];
+  const stores: Department[] = ['stationery', 'printing', 'gifts'];
+  const lists = await Promise.all(stores.map((s) => readStoreOrdersAsync(s)));
+  const combined: OrderRecord[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < stores.length; i += 1) {
+    const store = stores[i];
+    for (const ord of lists[i]) {
+      if (!seen.has(ord.orderId)) {
+        seen.add(ord.orderId);
+        combined.push({ ...ord, storeKey: ord.storeKey ?? store });
+      }
+    }
+  }
+  return combined;
+}
+
+export function updateOrderPaymentStatusAcrossStores(
+  orderId: string,
+  storeKey: Department | undefined,
+  paymentStatus: OrderPaymentStatus,
+  options?: { nextStep?: 1 | 2 | 3 | 4; nextStatusLabel?: string; note?: string }
+): void {
+  if (typeof window === 'undefined') return;
+  const targets: Department[] = storeKey
+    ? [storeKey]
+    : ['stationery', 'printing', 'gifts'];
+
+  const verifiedAt =
+    paymentStatus === 'verified'
+      ? new Date().toLocaleString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : undefined;
+
+  for (const store of targets) {
+    const list = readStoreOrders(store);
+    if (list.some((o) => o.orderId === orderId)) {
+      const next = list.map((o) =>
+        o.orderId === orderId
+          ? {
+              ...o,
+              paymentStatus,
+              paymentVerifiedAt: verifiedAt ?? o.paymentVerifiedAt,
+              paymentNote: options?.note ?? o.paymentNote,
+              statusStep: options?.nextStep ?? o.statusStep,
+              statusLabel: options?.nextStatusLabel ?? o.statusLabel,
+            }
+          : o
+      );
+      saveStoreOrders(store, next);
+    }
   }
 }
 

@@ -175,8 +175,64 @@ export interface PromoBanner {
   ctaLabel: string;
   targetStore: Department;
   accentBg: string;
+  imageDataUrl?: string;
   active: boolean;
 }
+
+export interface UpiPaymentConfig {
+  mode: 'dynamic' | 'static';
+  upiId: string;
+  payeeName: string;
+  staticQrDataUrl?: string;
+  instructions: string;
+}
+
+export interface StorefrontDesignConfig {
+  shopOpen: boolean;
+  closedNotice: string;
+  pauseCheckoutWhenClosed: boolean;
+  heroLocationLine: string;
+  heroHeadline: string;
+  heroSubtext: string;
+  primaryCtaLabel: string;
+  secondaryCtaLabel: string;
+  giftsCtaLabel: string;
+  bulkOfferPercent: number;
+  bulkOfferStripTitle: string;
+  bulkOfferStripCta: string;
+  deliveryDaysLabel: string;
+  deliveryDaysSubtext: string;
+  freeShippingAbove: number;
+  upi: UpiPaymentConfig;
+}
+
+export const DEFAULT_DESIGN_CONFIG: StorefrontDesignConfig = {
+  shopOpen: true,
+  closedNotice:
+    'Shop is closed right now. You can browse items and we will confirm orders once we open.',
+  pauseCheckoutWhenClosed: false,
+  heroLocationLine: 'City Centre, Lashkar, Gwalior · Pan-India Delivery',
+  heroHeadline: 'Stationery, Custom Printing & Gifts from Gwalior',
+  heroSubtext:
+    'Welcome to True Colors. Order bulk exam paper and notebooks, print custom tees, mugs, and visiting cards, or pick ready-made gift boxes — all with one login and direct shop pricing.',
+  primaryCtaLabel: 'Shop Stationery',
+  secondaryCtaLabel: 'Print Studio',
+  giftsCtaLabel: 'Browse Gifts',
+  bulkOfferPercent: 24,
+  bulkOfferStripTitle:
+    'Buying 2,000+ sheets for coaching, school, or office? Save up to 24% on bulk paper packs.',
+  bulkOfferStripCta: 'Check Bulk Paper Rates',
+  deliveryDaysLabel: 'Same Day',
+  deliveryDaysSubtext: 'Gwalior delivery (Mon–Sat)',
+  freeShippingAbove: 999,
+  upi: {
+    mode: 'dynamic',
+    upiId: 'truecolorsgwalior@okaxis',
+    payeeName: 'True Colors Gwalior',
+    instructions:
+      'Scan with Google Pay, PhonePe, Paytm, or BHIM to pay directly with 0% gateway fee, then enter your 12-digit UTR number so we can confirm your order.',
+  },
+};
 
 export type HoardingPlacement = 'big-banner' | 'in-grid';
 
@@ -228,33 +284,33 @@ export const DEFAULT_PROMO_CONFIG: PromoConfig = {
   banners: [
     {
       id: 'banner-bulk-paper',
-      badgeText: 'MEGA BULK DEAL · UP TO 24% OFF',
-      headline: 'Stock Up for Exams & Offices — Smarter Bulk Slabs',
+      badgeText: 'BULK PAPER OFFER · UP TO 24% OFF',
+      headline: 'Better Rates on 500 to 5,000+ A4 Sheets',
       subtext:
-        'Compare 500 vs. 2,000 paper packs live with instant per-unit drop and GST invoicing straight from Gwalior.',
-      ctaLabel: 'Shop Stationery Deals',
+        'Check per-ream rates live before you buy. Ideal for coaching centres, schools, and offices in Gwalior with GST bills.',
+      ctaLabel: 'See Stationery Rates',
       targetStore: 'stationery',
       accentBg: '#172554',
       active: true,
     },
     {
       id: 'banner-print-fest',
-      badgeText: 'LIVE PRINT STUDIO · NO MINIMUMS',
-      headline: 'Custom Tees, Mugs & Cards — Preview Before You Pay',
+      badgeText: 'PRINT STUDIO · NO MINIMUM ORDER',
+      headline: 'Custom Tees, Mugs & Visiting Cards — Preview First',
       subtext:
-        'Type your college name, brand logo, or artwork and watch it update live before we print at our Gwalior press.',
-      ctaLabel: 'Launch Print Studio',
+        'Add your text or logo and check how it looks before we print at our City Centre shop.',
+      ctaLabel: 'Open Print Studio',
       targetStore: 'printing',
       accentBg: '#0F766E',
       active: true,
     },
     {
       id: 'banner-gifts-sale',
-      badgeText: 'CELEBRATION OFFERS · FLAT 15% OFF',
-      headline: 'Ready-to-Gift Hampers & Page-1 Dedicated Journals',
+      badgeText: 'GIFTING DEALS · FLAT 15% OFF',
+      headline: 'Ready Gift Boxes & Custom Name Journals',
       subtext:
-        'Curated boxes packed with ribbon sleeves or customized with heartfelt dedications — ready to surprise.',
-      ctaLabel: 'Explore Gifts Store',
+        'Pick a ready hamper or add a personal note on page one — packed neatly with ribbon.',
+      ctaLabel: 'See Gift Boxes',
       targetStore: 'gifts',
       accentBg: '#701A75',
       active: true,
@@ -549,6 +605,12 @@ export const ORDER_STAGES: {
   { step: 4, shortLabel: 'Out for Delivery', statusLabel: 'Out for Delivery — Express Indian Courier' },
 ];
 
+export type OrderPaymentStatus =
+  | 'pending_verification'
+  | 'verified'
+  | 'rejected'
+  | 'cod_due';
+
 export interface OrderRecord {
   orderId: string;
   storeKey?: Department;
@@ -556,7 +618,12 @@ export interface OrderRecord {
   estimatedDelivery: string;
   statusStep: 1 | 2 | 3 | 4;
   statusLabel: string;
-  paymentMethod: 'upi-card' | 'cod';
+  paymentMethod: 'upi' | 'upi-card' | 'cod';
+  paymentStatus?: OrderPaymentStatus;
+  upiUtr?: string;
+  upiProofImage?: string;
+  paymentVerifiedAt?: string;
+  paymentNote?: string;
   giftWrap: boolean;
   giftNote?: string;
   gstBreakdown?: {

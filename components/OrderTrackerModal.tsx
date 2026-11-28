@@ -34,7 +34,9 @@ import {
   SHARED_STORAGE_KEYS,
   getStoreOrdersKey,
   readAllStoresOrders,
+  readAllStoresOrdersAsync,
   readCustomerProfile,
+  readCustomerProfileAsync,
   type UnifiedCustomerProfile,
 } from '@/lib/store-client';
 
@@ -169,8 +171,25 @@ function OrderTrackerContent({
     }
   }, [propProfile]);
 
-  // Real-time cross-tab listener: instantly updates stages when Shopkeeper Portal updates status
+  // Hydrate AES-256-GCM encrypted orders & profile on mount + real-time cross-tab listener
   useEffect(() => {
+    let active = true;
+    const syncEncrypted = async () => {
+      const [freshOrders, freshProfile] = await Promise.all([
+        readAllStoresOrdersAsync(),
+        readCustomerProfileAsync(),
+      ]);
+      if (!active) return;
+      setLiveAllStoreOrders(freshOrders);
+      if (!propProfile) {
+        setLiveProfile(freshProfile);
+      }
+      setLastSyncedTime(
+        new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+      );
+    };
+    void syncEncrypted();
+
     const watchedKeys = new Set([
       getStoreOrdersKey('stationery'),
       getStoreOrdersKey('printing'),
@@ -181,11 +200,7 @@ function OrderTrackerContent({
 
     const onStorage = (e: StorageEvent) => {
       if (e.key && watchedKeys.has(e.key)) {
-        setLiveAllStoreOrders(readAllStoresOrders());
-        setLiveProfile(readCustomerProfile());
-        setLastSyncedTime(
-          new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-        );
+        void syncEncrypted();
       }
     };
 
@@ -196,16 +211,21 @@ function OrderTrackerContent({
     window.addEventListener('storage', onStorage);
     window.addEventListener('keydown', handleKey);
     return () => {
+      active = false;
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [onClose]);
+  }, [onClose, propProfile]);
 
   const handleRefreshLive = () => {
-    setLiveAllStoreOrders(readAllStoresOrders());
-    setLiveProfile(readCustomerProfile());
-    setLastSyncedTime(
-      new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+    void Promise.all([readAllStoresOrdersAsync(), readCustomerProfileAsync()]).then(
+      ([freshOrders, freshProfile]) => {
+        setLiveAllStoreOrders(freshOrders);
+        setLiveProfile(freshProfile);
+        setLastSyncedTime(
+          new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+        );
+      }
     );
   };
 
@@ -291,22 +311,22 @@ function OrderTrackerContent({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/70 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/75 p-0 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="tracker-modal-title"
       onClick={onClose}
     >
       <motion.div
-        initial={{ opacity: 0, y: 16, scale: 0.98 }}
+        initial={{ opacity: 0, y: 14, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 10, scale: 0.98 }}
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[820px] max-h-[92vh] bg-[#F7F5EE] rounded-2xl border-2 border-[#111827] shadow-[8px_8px_0px_#111827] overflow-hidden flex flex-col"
+        className="w-full max-w-[820px] h-[100dvh] sm:h-auto sm:max-h-[92vh] bg-[#F7F5EE] rounded-none sm:rounded-2xl border-0 sm:border-2 border-[#111827] sm:shadow-[8px_8px_0px_#111827] overflow-hidden flex flex-col"
       >
         {/* Top Modal Header */}
-        <div className="px-5 sm:px-6 py-4 bg-[#172554] text-[#F7F5EE] border-b-2 border-[#111827] flex items-center justify-between gap-4 shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#172554] text-[#F7F5EE] border-b-2 border-[#111827] flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.14em] text-[#D9F238]">
               <Truck className="w-3.5 h-3.5 shrink-0" />
@@ -342,7 +362,7 @@ function OrderTrackerContent({
         </div>
 
         {/* Integrated Unified Customer Profile Strip */}
-        <div className="px-5 sm:px-6 py-3 bg-white border-b-2 border-[#111827] flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-3 bg-white border-b-2 border-[#111827] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <span
               className={`w-8 h-8 rounded-full border-2 border-[#111827] flex items-center justify-center shrink-0 ${
@@ -403,7 +423,7 @@ function OrderTrackerContent({
         </div>
 
         {/* Scrollable Modal Body */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
           {/* Order ID Lookup Form */}
           <form onSubmit={handleLookup} className="flex flex-col sm:flex-row gap-2.5">
             <div className="relative flex-1">
@@ -415,14 +435,14 @@ function OrderTrackerContent({
                   setQuery(e.target.value);
                   if (lookupError) setLookupError('');
                 }}
-                placeholder="Enter Order ID (e.g. TC-ST-2026, TC-PR-2026, TC-2026-8419)"
+                placeholder="Enter Order ID (e.g. TC-ST-2026, TC-PR-2026)"
                 aria-label="Enter your True Colors Order ID"
                 className="w-full pl-10 pr-4 py-2.5 text-sm font-mono bg-white border-2 border-[#111827] rounded-full text-[#111827] placeholder:font-sans placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
               />
             </div>
             <button
               type="submit"
-              className="tactile-btn px-6 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full whitespace-nowrap shrink-0 cursor-pointer"
+              className="tactile-btn min-h-[44px] px-6 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full whitespace-nowrap shrink-0 cursor-pointer"
             >
               Track Order
             </button>
@@ -440,7 +460,7 @@ function OrderTrackerContent({
           {/* Department Filter Tabs + Quick-Select Order IDs */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 overflow-x-auto">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
                 {(
                   [
                     { id: 'all', label: `All Stores (${deptCounts.all})` },
@@ -456,7 +476,7 @@ function OrderTrackerContent({
                       setDeptFilter(tab.id);
                       setLookupError('');
                     }}
-                    className={`px-3 py-1 text-[11px] font-bold rounded-full border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-3 py-1.5 text-[11px] font-bold rounded-full border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       deptFilter === tab.id
                         ? 'bg-[#172554] text-[#D9F238] border-[#111827]'
                         : 'bg-white text-[#111827] border-[#CBD5E1] hover:border-[#111827]'
@@ -474,7 +494,7 @@ function OrderTrackerContent({
               </span>
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
               {quickPickOrders.map((ord) => {
                 const ordDept: Department = ord.storeKey ?? 'stationery';
                 const ordTheme = STORE_THEMES[ordDept];
@@ -703,9 +723,18 @@ function OrderTrackerContent({
                     <p>
                       {activeOrder.paymentMethod === 'cod'
                         ? 'Cash on Delivery (COD)'
-                        : 'Paid via UPI / Card'}
+                        : activeOrder.paymentStatus === 'verified'
+                          ? 'Direct UPI · Payment Approved'
+                          : activeOrder.paymentStatus === 'rejected'
+                            ? 'Direct UPI · Payment Verification Issue'
+                            : 'Direct UPI · Pending Shop Approval'}
                       {activeOrder.shipping === 0 ? ' · Free Shipping' : ''}
                     </p>
+                    {activeOrder.upiUtr && (
+                      <p className="font-mono text-[11px] font-bold text-[#172554]">
+                        UTR: {activeOrder.upiUtr}
+                      </p>
+                    )}
                     {activeOrder.gstBreakdown && (
                       <p className="font-mono text-[11px] text-[#4B5563] tabular-nums">
                         Incl. {activeOrder.gstBreakdown.gstRate}% GST (

@@ -52,7 +52,7 @@ export default function AccountOrdersView({
   onCloseModal,
 }: AccountOrdersViewProps) {
   const [orderSearch, setOrderSearch] = useState('');
-  const [paymentFilter, setPaymentFilter] = useState<'all' | 'upi-card' | 'cod'>('all');
+  const [paymentFilter, setPaymentFilter] = useState<'all' | 'upi' | 'cod'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | OrderTimelineStatus>('all');
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(
     () => orders[0]?.orderId ?? null
@@ -77,7 +77,8 @@ export default function AccountOrdersView({
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
     return orders.filter((ord) => {
-      if (paymentFilter !== 'all' && ord.paymentMethod !== paymentFilter) return false;
+      if (paymentFilter === 'cod' && ord.paymentMethod !== 'cod') return false;
+      if (paymentFilter === 'upi' && ord.paymentMethod === 'cod') return false;
       if (statusFilter !== 'all') {
         const currentTimelineStatus = statusStepToTimelineStatus(ord.statusStep);
         if (currentTimelineStatus !== statusFilter) return false;
@@ -86,7 +87,7 @@ export default function AccountOrdersView({
         const itemsText = ord.items.map((i) => `${i.name} ${i.variant}`).join(' ');
         const timelineStatus = statusStepToTimelineStatus(ord.statusStep);
         const haystack =
-          `${ord.orderId} ${timelineStatus} ${ord.customer.fullName} ${ord.customer.city} ${itemsText}`.toLowerCase();
+          `${ord.orderId} ${ord.upiUtr ?? ''} ${timelineStatus} ${ord.customer.fullName} ${ord.customer.city} ${itemsText}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
@@ -246,7 +247,7 @@ export default function AccountOrdersView({
                 </p>
               </div>
               <div
-                className="flex items-center gap-1 p-1 bg-white border border-[#CBD5E1] rounded-lg"
+                className="flex items-center gap-1 p-1 bg-white border border-[#CBD5E1] rounded-lg max-w-full overflow-x-auto no-scrollbar"
                 role="group"
                 aria-label="Preview order timeline stage"
               >
@@ -302,7 +303,7 @@ export default function AccountOrdersView({
                 {(
                   [
                     { id: 'all', label: 'All' },
-                    { id: 'upi-card', label: 'UPI / Card' },
+                    { id: 'upi', label: 'Direct UPI' },
                     { id: 'cod', label: 'COD' },
                   ] as const
                 ).map((opt) => (
@@ -324,7 +325,7 @@ export default function AccountOrdersView({
 
             {/* Interactive Status Stage Filter */}
             <div
-              className="flex flex-wrap items-center gap-1 p-1 bg-[#EEF0F3] rounded-lg w-fit"
+              className="flex items-center gap-1 p-1 bg-[#EEF0F3] rounded-lg max-w-full overflow-x-auto no-scrollbar sm:flex-wrap sm:w-fit"
               role="group"
               aria-label="Filter orders by status"
             >
@@ -405,9 +406,22 @@ export default function AccountOrdersView({
                           <span>Placed {order.placedAt}</span>
                           <span aria-hidden="true">·</span>
                           <span>
-                            {order.paymentMethod === 'cod'
-                              ? 'Cash on Delivery'
-                              : 'UPI / Card'}
+                            {order.paymentMethod === 'cod' ? (
+                              'Cash on Delivery'
+                            ) : order.paymentStatus === 'verified' ? (
+                              <strong className="text-[#0F766E]">
+                                UPI Verified{order.upiUtr ? ` · UTR ${order.upiUtr}` : ''}
+                              </strong>
+                            ) : order.paymentStatus === 'rejected' ? (
+                              <strong className="text-[#B91C1C]">
+                                UPI Verification Failed — Please Contact Shop
+                              </strong>
+                            ) : (
+                              <strong className="text-[#B45309]">
+                                UPI Pending Verification
+                                {order.upiUtr ? ` · UTR ${order.upiUtr}` : ''}
+                              </strong>
+                            )}
                           </span>
                         </div>
                         <p className="text-sm font-bold text-[#172554]">

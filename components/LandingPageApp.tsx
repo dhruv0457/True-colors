@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   ArrowUpRight,
   BookOpen,
@@ -25,21 +26,31 @@ import {
   X,
   History,
   TrendingUp,
+  AlertTriangle,
 } from 'lucide-react';
-import { motion, AnimatePresence, MotionConfig } from 'motion/react';
+import { motion, MotionConfig } from 'motion/react';
 import SafeProductImage from './SafeProductImage';
-import UnifiedLoginModal from './UnifiedLoginModal';
-import OrderTrackerModal from './OrderTrackerModal';
 import OrderNotificationBell from './OrderNotificationBell';
 import type { OrderNotification } from './OrderAlertToast';
-import LegalPolicyModal, { type LegalTabId } from './LegalPolicyModal';
+import type { LegalTabId } from './LegalPolicyModal';
 import FaqSection from './FaqSection';
 import {
   LiveSaleTicker,
   SaleBannerCarousel,
   MidSectionPromoBar,
 } from './PromoStripAndCarousel';
+
+const UnifiedLoginModal = dynamic(() => import('./UnifiedLoginModal'), {
+  ssr: false,
+});
+const OrderTrackerModal = dynamic(() => import('./OrderTrackerModal'), {
+  ssr: false,
+});
+const LegalPolicyModal = dynamic(() => import('./LegalPolicyModal'), {
+  ssr: false,
+});
 import {
+  DEFAULT_DESIGN_CONFIG,
   DEFAULT_LEGAL_CONFIG,
   DEFAULT_PROMO_CONFIG,
   IMAGE_PRESETS,
@@ -53,16 +64,18 @@ import {
   type Product,
   type PromoConfig,
   type StoreLegalConfig,
+  type StorefrontDesignConfig,
 } from '@/lib/catalog';
 import {
   DEFAULT_CUSTOMER_PROFILE,
   SHARED_STORAGE_KEYS,
   addRecentSearch,
   getStoreOrdersKey,
-  readAllStoresOrders,
-  readCustomerProfile,
+  readAllStoresOrdersAsync,
+  readCustomerProfileAsync,
   readRecentSearches,
   readStoredCatalog,
+  readStoredDesign,
   readStoredLegal,
   readStoredNotifications,
   readStoredPromo,
@@ -138,33 +151,54 @@ const WHY_TRUE_COLORS_ITEMS = [
     id: 'gst',
     icon: ShieldCheck,
     iconColor: '#0F766E',
-    title: '100% GST Tax Invoices',
-    body: 'Compliant MP GSTIN invoices on every purchase for smooth Input Tax Credit.',
+    title: 'Proper GST Tax Bills',
+    body: 'Every order comes with a valid MP GSTIN bill so your office, school, or coaching centre can claim ITC easily.',
   },
   {
     id: 'delivery',
     icon: Truck,
     iconColor: '#1E40AF',
-    title: 'Fast Gwalior & Pan-India Delivery',
-    body: 'Same-day dispatch in Gwalior city & free express shipping over ₹999 nationwide.',
+    title: 'Quick Gwalior & All-India Dispatch',
+    body: 'Orders placed before 4 PM leave our City Centre counter quickly, with free shipping on eligible cart totals.',
   },
   {
     id: 'tier',
     icon: Calculator,
     iconColor: '#701A75',
-    title: 'Live Tier Recommender',
-    body: 'Automatically nudges you when adding just a few more units saves big.',
+    title: 'Clear Wholesale Slab Rates',
+    body: 'See the exact per-ream or per-piece price drop before you add to cart — no haggling or hidden charges.',
   },
   {
     id: 'quality',
     icon: Award,
     iconColor: '#CA8A04',
-    title: 'Zero Print-Defect Guarantee',
-    body: 'Every print order passes manual quality check at our Gwalior studio before packing.',
+    title: 'Checked Before Packing',
+    body: 'We check paper GSM, print sharpness, and gift wrapping by hand at our Gwalior shop before sealing the box.',
   },
 ] as const;
 
 const REVEAL_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
+
+const WHY_GRID_VARIANTS = {
+  hidden: {},
+  visible: {
+    transition: {
+      staggerChildren: 0.09,
+    },
+  },
+};
+
+const WHY_CARD_VARIANTS = {
+  hidden: { opacity: 0, y: 20 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    transition: {
+      duration: 0.36,
+      ease: REVEAL_EASE,
+    },
+  },
+};
 
 const STORE_PORTAL_CARDS: {
   key: Department;
@@ -180,14 +214,14 @@ const STORE_PORTAL_CARDS: {
   {
     key: 'stationery',
     imageKey: 'notebooks',
-    eyebrow: 'Dedicated Store 01 · Royal Indigo',
+    eyebrow: 'Store 01 · Royal Indigo',
     title: 'Stationery & Bulk Paper',
     summary:
-      '120gsm archival notebooks, fountain pens, desk organizers, and high-brightness A4 copier paper with live 500 vs 2,000+ sheet bulk slab calculators.',
+      '120gsm notebooks, smooth everyday pens, desk supplies, and bright A4 copier paper reams with clear 500 vs 2,500+ sheet pricing.',
     highlights: [
-      'Smart Bulk Calculator (Save up to 24%)',
-      'School, Coaching & Office Packs',
-      'Separate Stationery Cart & GST Invoices',
+      'Live bulk rate calculator for paper & packs',
+      'Built for schools, coaching centres & offices',
+      'Separate stationery cart with GST billing',
     ],
     accentBg: '#1E40AF',
     accentText: '#1E40AF',
@@ -196,14 +230,14 @@ const STORE_PORTAL_CARDS: {
   {
     key: 'printing',
     imageKey: 'apparel',
-    eyebrow: 'Dedicated Store 02 · Botanical Teal',
+    eyebrow: 'Store 02 · Botanical Teal',
     title: 'Custom Print Studio',
     summary:
-      'Live interactive print preview for cotton tees, ceramic mugs, canvas totes, letterpress visiting cards, and corporate merchandise—printed in Gwalior.',
+      'Preview your own text or logo on cotton T-shirts, mugs, canvas bags, and visiting cards — printed right at our Gwalior shop.',
     highlights: [
-      'Type Text or Upload Logo — Preview Live',
-      'Zero Minimum Order Quantity',
-      'Dedicated Print Queue & Order Tracking',
+      'Type text or upload a logo to see a quick preview',
+      'Order 1 piece or 200 pieces — no minimum',
+      'Live order updates from print desk to delivery',
     ],
     accentBg: '#0F766E',
     accentText: '#0F766E',
@@ -212,14 +246,14 @@ const STORE_PORTAL_CARDS: {
   {
     key: 'gifts',
     imageKey: 'gifts',
-    eyebrow: 'Dedicated Store 03 · Deep Plum',
-    title: 'Curated & Custom Gifts',
+    eyebrow: 'Store 03 · Deep Plum',
+    title: 'Ready & Custom Gifts',
     summary:
-      'Thoughtful Ready-to-Gift festive boxes and personalized keepsakes with free 300gsm cotton gift-note printing and price-hidden presentation sleeves.',
+      'Ready-to-gift hampers and name-engraved keepsakes packed without price tags, with a free printed 300gsm gift note card.',
     highlights: [
-      'Ready-to-Gift vs Custom Engraved Modes',
-      'Complimentary Printed Cotton Gift Note',
-      'Separate Gifts Cart for Hassle-Free Checkout',
+      'Pick ready gift boxes or custom engraved pieces',
+      'Free printed cotton gift-note card included',
+      'Clean separate gifts cart for quick checkout',
     ],
     accentBg: '#701A75',
     accentText: '#701A75',
@@ -231,6 +265,7 @@ export default function LandingPageApp() {
   const [catalog, setCatalog] = useState<Product[]>(PRODUCTS);
   const [promo, setPromo] = useState<PromoConfig>(DEFAULT_PROMO_CONFIG);
   const [legal, setLegal] = useState<StoreLegalConfig>(DEFAULT_LEGAL_CONFIG);
+  const [design, setDesign] = useState<StorefrontDesignConfig>(DEFAULT_DESIGN_CONFIG);
   const [profile, setProfile] = useState<UnifiedCustomerProfile>(DEFAULT_CUSTOMER_PROFILE);
 
   const [loginModalOpen, setLoginModalOpen] = useState(false);
@@ -245,29 +280,48 @@ export default function LandingPageApp() {
 
   // Global cross-department search state (Stationery, Print Studio, Gifts)
   const [globalQuery, setGlobalQuery] = useState('');
+  const deferredGlobalQuery = useDeferredValue(globalQuery);
   const [globalDeptFilter, setGlobalDeptFilter] = useState<'all' | Department>('all');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Hydrate shared catalog, live promos, Gwalior legal config, recent searches, orders, notifications, and unified single login
+  // Hydrate fast synchronous settings immediately via microtask, then decrypt orders & profile off the critical paint path
   useEffect(() => {
-    void Promise.resolve().then(() => {
-      const loadedOrders = readAllStoresOrders();
+    let active = true;
+
+    queueMicrotask(() => {
+      if (!active) return;
+      setCatalog(readStoredCatalog());
+      setPromo(readStoredPromo());
+      setLegal(readStoredLegal());
+      setDesign(readStoredDesign());
+      setRecentSearches(readRecentSearches());
+      setOrderNotifications(readStoredNotifications());
+    });
+
+    const hydrateEncrypted = async () => {
+      const [loadedOrders, loadedProfile] = await Promise.all([
+        readAllStoresOrdersAsync(),
+        readCustomerProfileAsync(),
+      ]);
+      if (!active) return;
+
       const initialStatusMap: Record<string, 1 | 2 | 3 | 4> = {};
       for (const ord of loadedOrders) {
         initialStatusMap[ord.orderId] = ord.statusStep;
       }
       prevOrderStatusMapRef.current = initialStatusMap;
 
-      setCatalog(readStoredCatalog());
-      setPromo(readStoredPromo());
-      setLegal(readStoredLegal());
-      setProfile(readCustomerProfile());
-      setRecentSearches(readRecentSearches());
+      setProfile(loadedProfile);
       setAllStoreOrders(loadedOrders);
-      setOrderNotifications(readStoredNotifications());
-    });
+    };
+
+    const timerId = window.setTimeout(() => {
+      void hydrateEncrypted();
+    }, 16);
 
     const watchedOrderKeys = new Set([
       getStoreOrdersKey('stationery'),
@@ -280,23 +334,33 @@ export default function LandingPageApp() {
       if (e.key === SHARED_STORAGE_KEYS.catalog) setCatalog(readStoredCatalog());
       else if (e.key === SHARED_STORAGE_KEYS.promo) setPromo(readStoredPromo());
       else if (e.key === SHARED_STORAGE_KEYS.legal) setLegal(readStoredLegal());
-      else if (e.key === SHARED_STORAGE_KEYS.profile) setProfile(readCustomerProfile());
-      else if (e.key === SHARED_STORAGE_KEYS.recentSearches) {
+      else if (e.key === SHARED_STORAGE_KEYS.design) setDesign(readStoredDesign());
+      else if (e.key === SHARED_STORAGE_KEYS.profile) {
+        void readCustomerProfileAsync().then((loaded) => {
+          if (active) setProfile(loaded);
+        });
+      } else if (e.key === SHARED_STORAGE_KEYS.recentSearches) {
         setRecentSearches(readRecentSearches());
       } else if (
         e.key === SHARED_STORAGE_KEYS.notifications ||
         (e.key && watchedOrderKeys.has(e.key))
       ) {
-        const freshOrders = readAllStoresOrders();
-        setAllStoreOrders(freshOrders);
-        const { notifications: syncedNotes, nextStatusMap } =
-          syncOrderStatusChangeNotifications(freshOrders, prevOrderStatusMapRef.current);
-        prevOrderStatusMapRef.current = nextStatusMap;
-        setOrderNotifications(syncedNotes);
+        void readAllStoresOrdersAsync().then((freshOrders) => {
+          if (!active) return;
+          setAllStoreOrders(freshOrders);
+          const { notifications: syncedNotes, nextStatusMap } =
+            syncOrderStatusChangeNotifications(freshOrders, prevOrderStatusMapRef.current);
+          prevOrderStatusMapRef.current = nextStatusMap;
+          setOrderNotifications(syncedNotes);
+        });
       }
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    return () => {
+      active = false;
+      window.clearTimeout(timerId);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   // Close global search dropdown on outside click or Escape
@@ -304,10 +368,14 @@ export default function LandingPageApp() {
     const onPointerDown = (e: MouseEvent) => {
       if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
         setSearchFocused(false);
+        setMobileSearchOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSearchFocused(false);
+      if (e.key === 'Escape') {
+        setSearchFocused(false);
+        setMobileSearchOpen(false);
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -338,7 +406,7 @@ export default function LandingPageApp() {
 
   // Real-time cross-department product search across Stationery, Print Studio & Gifts
   const globalSearchMatches = useMemo(() => {
-    const q = globalQuery.trim().toLowerCase();
+    const q = deferredGlobalQuery.trim().toLowerCase();
     if (!q) return [];
     return catalog.filter((p) => {
       const specsText = p.specs.map((s) => `${s.label} ${s.value}`).join(' ');
@@ -346,7 +414,7 @@ export default function LandingPageApp() {
         `${p.name} ${p.sku} ${p.departmentLabel} ${p.subcategory} ${p.shortDescription} ${p.description} ${specsText}`.toLowerCase();
       return haystack.includes(q);
     });
-  }, [catalog, globalQuery]);
+  }, [catalog, deferredGlobalQuery]);
 
   const filteredGlobalResults = useMemo(() => {
     if (globalDeptFilter === 'all') return globalSearchMatches;
@@ -379,7 +447,7 @@ export default function LandingPageApp() {
   }, [catalog]);
 
   const hasActiveQuery = globalQuery.trim().length > 0;
-  const showSearchDropdown = searchFocused;
+  const showSearchDropdown = searchFocused || mobileSearchOpen;
 
   const showToast = (msg: string) => {
     setQuickToast(msg);
@@ -450,28 +518,41 @@ export default function LandingPageApp() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-[#F7F5EE] text-[#111827] flex flex-col">
-        {/* Live Flipkart/Amazon-Style Scrolling Offers & Sale Ticker */}
+        {/* Live Shop Closed Notice Bar (controlled from /shopkeeper Store Designer) */}
+        {!design.shopOpen && (
+          <div
+            role="status"
+            className="bg-[#FEF3C7] text-[#78350F] border-b-2 border-[#111827] px-4 py-2.5 text-xs font-bold"
+          >
+            <div className="max-w-[1360px] mx-auto flex items-center justify-center gap-2 text-center">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-[#B45309]" aria-hidden="true" />
+              <span>{design.closedNotice}</span>
+            </div>
+          </div>
+        )}
+
+        {/* Live Scrolling Offers & Sale Ticker */}
         <LiveSaleTicker items={promo.tickerItems} variant="dark" />
 
-      {/* Clean Landing Header — Global Cross-Store Search + Direct Store Links + Single Login */}
-      <header className="sticky top-0 z-40 bg-[#F7F5EE]/95 backdrop-blur-md border-b-2 border-[#111827]">
+      {/* Clean Responsive Landing Header — Crisp Mobile + Tablet + Laptop + PC */}
+      <header className="sticky top-0 z-40 bg-[#F7F5EE] md:bg-[#F7F5EE]/95 md:backdrop-blur-sm border-b-2 border-[#111827]">
         <div
           ref={searchBoxRef}
-          className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8"
+          className="relative max-w-[1360px] mx-auto px-3.5 sm:px-6 lg:px-8"
         >
-          <div className="h-16 sm:h-[74px] flex items-center justify-between gap-3 lg:gap-6">
+          <div className="h-14 sm:h-[70px] flex items-center justify-between gap-2 sm:gap-4 lg:gap-6">
             {/* True Colors Brand Wordmark */}
-            <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
-              <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#172554] border-2 border-[#111827] shadow-[3px_3px_0px_#D9F238] flex items-center justify-center font-display text-base sm:text-lg font-extrabold text-[#D9F238] group-hover:scale-105 transition-transform">
+            <Link href="/" className="flex items-center gap-2 sm:gap-2.5 shrink-0 group">
+              <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#172554] border-2 border-[#111827] shadow-[3px_3px_0px_#D9F238] flex items-center justify-center font-display text-sm sm:text-lg font-extrabold text-[#D9F238] group-hover:scale-105 transition-transform">
                 TC
               </span>
-              <span className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-[#111827] whitespace-nowrap leading-none">
+              <span className="font-display text-lg sm:text-2xl font-extrabold tracking-tight text-[#111827] whitespace-nowrap leading-none">
                 True Colors
               </span>
             </Link>
 
-            {/* Global Search Input (Filters across Stationery, Print Studio & Gifts) */}
-            <div className="relative flex-1 max-w-md">
+            {/* Tablet / Laptop / Desktop Global Search Input */}
+            <div className="relative hidden md:block flex-1 max-w-sm lg:max-w-md">
               <Search className="w-4 h-4 text-[#4B5563] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -488,7 +569,7 @@ export default function LandingPageApp() {
                 }}
                 placeholder="Search notebooks, paper, tees, mugs, gifts..."
                 aria-label="Search products across Stationery, Print Studio, and Gifts"
-                className="w-full pl-10 pr-9 py-2 text-xs sm:text-sm bg-white border-2 border-[#111827] rounded-full text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
+                className="w-full pl-10 pr-9 py-2 text-sm bg-white border-2 border-[#111827] rounded-full text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
               />
               {globalQuery && (
                 <button
@@ -503,291 +584,12 @@ export default function LandingPageApp() {
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
-
-              {/* Live Cross-Department Dropdown: Recent Searches + Popular Categories + Instant Results */}
-              <AnimatePresence>
-                {showSearchDropdown && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 4 }}
-                    transition={{ duration: 0.16, ease: REVEAL_EASE }}
-                    role="region"
-                    aria-label="Global product search and navigation"
-                    className="absolute left-0 right-0 sm:w-[490px] lg:w-[550px] top-[calc(100%+8px)] z-50 bg-white border-2 border-[#111827] rounded-2xl shadow-[6px_6px_0px_#111827] overflow-hidden"
-                  >
-                    {!hasActiveQuery ? (
-                      <div className="divide-y divide-[#E2E8F0]">
-                        {/* Recent Searches */}
-                        <div className="p-4">
-                          <div className="flex items-center justify-between gap-2 mb-2.5">
-                            <p className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-[#4B5563]">
-                              <History className="w-3.5 h-3.5 text-[#172554]" />
-                              <span>Recent Searches</span>
-                            </p>
-                            {recentSearches.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={handleClearRecentSearches}
-                                className="text-[11px] font-bold text-[#B91C1C] hover:underline cursor-pointer"
-                              >
-                                Clear all
-                              </button>
-                            )}
-                          </div>
-
-                          {recentSearches.length === 0 ? (
-                            <p className="text-xs text-[#6B7280]">
-                              Your recent searches across Stationery, Print Studio, and Gifts will appear here for one-tap access.
-                            </p>
-                          ) : (
-                            <div className="flex flex-wrap items-center gap-2">
-                              {recentSearches.map((term) => (
-                                <div
-                                  key={term}
-                                  className="inline-flex items-center rounded-lg border border-[#CBD5E1] bg-[#F7F5EE] hover:border-[#111827] transition-colors"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setGlobalQuery(term);
-                                      setGlobalDeptFilter('all');
-                                      recordSearchTerm(term);
-                                    }}
-                                    className="px-2.5 py-1.5 text-xs font-bold text-[#111827] hover:text-[#1E40AF] cursor-pointer"
-                                  >
-                                    {term}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveRecentSearch(term)}
-                                    aria-label={`Remove ${term} from recent searches`}
-                                    className="pr-2 pl-0.5 py-1.5 text-[#6B7280] hover:text-[#B91C1C] cursor-pointer"
-                                  >
-                                    <X className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Popular Categories */}
-                        <div className="p-4 bg-[#FAF9F5]">
-                          <p className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-[#4B5563] mb-3">
-                            <TrendingUp className="w-3.5 h-3.5 text-[#0F766E]" />
-                            <span>Popular Categories</span>
-                          </p>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {popularCategoriesWithCounts.map((cat) => {
-                              const storeMeta = STORE_THEMES[cat.department];
-                              return (
-                                <div
-                                  key={cat.id}
-                                  className="group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white border border-[#111827]/15 hover:border-[#111827] hover:bg-[#F7F5EE] transition-colors"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setGlobalQuery(cat.query);
-                                      setGlobalDeptFilter(cat.department);
-                                      recordSearchTerm(cat.label);
-                                    }}
-                                    className="text-left min-w-0 flex-1 cursor-pointer"
-                                  >
-                                    <p className="text-xs font-extrabold text-[#111827] group-hover:text-[#1E40AF] truncate">
-                                      {cat.label}
-                                    </p>
-                                    <p className="mt-0.5 text-[11px] text-[#4B5563] truncate">
-                                      <span
-                                        className="font-bold"
-                                        style={{ color: storeMeta.accentHex }}
-                                      >
-                                        {storeMeta.shortName}
-                                      </span>
-                                      <span aria-hidden="true"> · </span>
-                                      <span>{cat.itemCount} picks</span>
-                                    </p>
-                                  </button>
-                                  <Link
-                                    href={cat.href}
-                                    onClick={() => {
-                                      recordSearchTerm(cat.label);
-                                      setSearchFocused(false);
-                                    }}
-                                    aria-label={`Browse ${cat.label} in ${storeMeta.shortName}`}
-                                    className="w-7 h-7 rounded-lg border border-[#111827]/15 bg-[#F7F5EE] group-hover:bg-[#172554] group-hover:text-[#D9F238] flex items-center justify-center shrink-0 transition-colors"
-                                  >
-                                    <ArrowUpRight className="w-3.5 h-3.5" />
-                                  </Link>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        {/* Department Filter Tabs */}
-                        <div className="px-3.5 py-2.5 bg-[#F7F5EE] border-b-2 border-[#111827] flex items-center gap-1.5 overflow-x-auto">
-                          {(
-                            [
-                              { id: 'all', label: `All (${searchDeptCounts.all})` },
-                              { id: 'stationery', label: `Stationery (${searchDeptCounts.stationery})` },
-                              { id: 'printing', label: `Print (${searchDeptCounts.printing})` },
-                              { id: 'gifts', label: `Gifts (${searchDeptCounts.gifts})` },
-                            ] as const
-                          ).map((tab) => (
-                            <button
-                              key={tab.id}
-                              type="button"
-                              onClick={() => setGlobalDeptFilter(tab.id)}
-                              className={`px-3 py-1 text-[11px] font-bold rounded-full border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                                globalDeptFilter === tab.id
-                                  ? 'bg-[#172554] text-[#D9F238] border-[#111827]'
-                                  : 'bg-white text-[#111827] border-[#CBD5E1] hover:border-[#111827]'
-                              }`}
-                            >
-                              {tab.label}
-                            </button>
-                          ))}
-                        </div>
-
-                        {/* Results List */}
-                        <div className="max-h-[360px] overflow-y-auto divide-y divide-[#E2E8F0]">
-                          {filteredGlobalResults.length === 0 ? (
-                            <div className="p-5 text-center space-y-3">
-                              <div>
-                                <p className="text-sm font-bold text-[#111827]">
-                                  No products matching &ldquo;{globalQuery}&rdquo;
-                                </p>
-                                <p className="text-xs text-[#4B5563] mt-1">
-                                  Try one of our popular categories below:
-                                </p>
-                              </div>
-                              <div className="flex flex-wrap justify-center gap-1.5">
-                                {popularCategoriesWithCounts.slice(0, 4).map((cat) => (
-                                  <button
-                                    key={cat.id}
-                                    type="button"
-                                    onClick={() => {
-                                      setGlobalQuery(cat.query);
-                                      setGlobalDeptFilter(cat.department);
-                                      recordSearchTerm(cat.label);
-                                    }}
-                                    className="px-2.5 py-1 rounded-lg bg-[#F7F5EE] border border-[#111827]/20 hover:border-[#111827] text-xs font-bold text-[#111827] cursor-pointer"
-                                  >
-                                    {cat.label}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          ) : (
-                            filteredGlobalResults.slice(0, 8).map((prod) => {
-                              const storeTheme = STORE_THEMES[prod.department];
-                              const avail = isProductAvailable(prod);
-                              return (
-                                <Link
-                                  key={prod.id}
-                                  href={`${storeTheme.route}?product=${encodeURIComponent(prod.id)}`}
-                                  onClick={() => {
-                                    recordSearchTerm(globalQuery);
-                                    setSearchFocused(false);
-                                  }}
-                                  className="flex items-center gap-3.5 px-4 py-3 hover:bg-[#F7F5EE] transition-colors group"
-                                >
-                                  <div className="relative w-12 h-12 rounded-lg overflow-hidden border border-[#111827]/20 bg-[#F7F5EE] shrink-0">
-                                    <SafeProductImage
-                                      src={prod.image}
-                                      alt={prod.name}
-                                      className="object-cover"
-                                      sizes="48px"
-                                    />
-                                  </div>
-                                  <div className="min-w-0 flex-1">
-                                    <p className="text-sm font-bold text-[#111827] group-hover:text-[#1E40AF] truncate">
-                                      {prod.name}
-                                    </p>
-                                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[#4B5563] truncate">
-                                      <span
-                                        className="font-bold"
-                                        style={{ color: storeTheme.accentHex }}
-                                      >
-                                        {storeTheme.shortName}
-                                      </span>
-                                      <span aria-hidden="true">·</span>
-                                      <span className="truncate">{prod.subcategory}</span>
-                                      {!avail && (
-                                        <>
-                                          <span aria-hidden="true">·</span>
-                                          <span className="text-[#B91C1C] font-bold">Sold Out</span>
-                                        </>
-                                      )}
-                                    </div>
-                                  </div>
-                                  <div className="text-right shrink-0">
-                                    <p className="font-mono text-sm font-extrabold text-[#111827] tabular-nums">
-                                      {formatINR(prod.price)}
-                                    </p>
-                                    <span className="text-[10px] font-bold text-[#1E40AF] inline-flex items-center gap-0.5">
-                                      Open <ArrowUpRight className="w-3 h-3" />
-                                    </span>
-                                  </div>
-                                </Link>
-                              );
-                            })
-                          )}
-                        </div>
-
-                        {/* Quick Store Search Footer */}
-                        {globalSearchMatches.length > 0 && (
-                          <div className="px-4 py-2.5 bg-[#F7F5EE] border-t border-[#111827]/15 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
-                            <span className="text-[#4B5563]">Filter full store:</span>
-                            <div className="flex items-center gap-3">
-                              <Link
-                                href={`/stationery?q=${encodeURIComponent(globalQuery.trim())}`}
-                                onClick={() => {
-                                  recordSearchTerm(globalQuery);
-                                  setSearchFocused(false);
-                                }}
-                                className="text-[#1E40AF] hover:underline whitespace-nowrap"
-                              >
-                                Stationery
-                              </Link>
-                              <Link
-                                href={`/print?q=${encodeURIComponent(globalQuery.trim())}`}
-                                onClick={() => {
-                                  recordSearchTerm(globalQuery);
-                                  setSearchFocused(false);
-                                }}
-                                className="text-[#0F766E] hover:underline whitespace-nowrap"
-                              >
-                                Print Studio
-                              </Link>
-                              <Link
-                                href={`/gifts?q=${encodeURIComponent(globalQuery.trim())}`}
-                                onClick={() => {
-                                  recordSearchTerm(globalQuery);
-                                  setSearchFocused(false);
-                                }}
-                                className="text-[#701A75] hover:underline whitespace-nowrap"
-                              >
-                                Gifts
-                              </Link>
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
             </div>
 
-            {/* Direct Store Navigation Links */}
+            {/* Direct Store Navigation Links (Visible on Laptops 1024px+ and Desktops) */}
             <nav
               aria-label="True Colors stores"
-              className="hidden xl:flex items-center gap-5 text-sm font-semibold text-[#111827]"
+              className="hidden lg:flex items-center gap-4 xl:gap-6 text-sm font-semibold text-[#111827]"
             >
               <Link
                 href="/stationery"
@@ -811,12 +613,37 @@ export default function LandingPageApp() {
                 href="#gwalior-contact"
                 className="text-[#4B5563] hover:text-[#111827] transition-colors whitespace-nowrap shrink-0"
               >
-                Gwalior Studio
+                Gwalior Shop
               </a>
             </nav>
 
-            {/* Order Notifications Bell + Track Order + Single Unified Customer Login Trigger */}
-            <div className="flex items-center gap-2 shrink-0">
+            {/* Right Utility Actions: Mobile Search Toggle + Notification Bell + Track + Sign In */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSearchOpen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setSearchFocused(true);
+                      window.setTimeout(() => mobileSearchInputRef.current?.focus(), 20);
+                    } else {
+                      setSearchFocused(false);
+                    }
+                    return next;
+                  });
+                }}
+                aria-expanded={mobileSearchOpen}
+                aria-label="Search products across all stores"
+                className={`md:hidden w-10 h-10 rounded-full border-2 border-[#111827] flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                  mobileSearchOpen
+                    ? 'bg-[#172554] text-[#D9F238]'
+                    : 'bg-white text-[#111827] hover:bg-[#D9F238]'
+                }`}
+              >
+                {mobileSearchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
+              </button>
+
               <OrderNotificationBell
                 notifications={orderNotifications}
                 orders={allStoreOrders}
@@ -850,7 +677,7 @@ export default function LandingPageApp() {
                   setTrackerModalOpen(true);
                 }}
                 aria-label="Track your True Colors order"
-                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-full bg-white border-2 border-[#111827] text-xs font-extrabold text-[#111827] hover:bg-[#D9F238] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 min-w-[40px] h-10 sm:h-auto px-2.5 sm:px-3.5 sm:py-2 rounded-full bg-white border-2 border-[#111827] text-xs font-extrabold text-[#111827] hover:bg-[#D9F238] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Truck className="w-4 h-4 shrink-0" />
                 <span className="hidden md:inline">Track Order</span>
@@ -864,7 +691,8 @@ export default function LandingPageApp() {
               <button
                 type="button"
                 onClick={() => setLoginModalOpen(true)}
-                className={`tactile-btn inline-flex items-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-full text-xs font-extrabold uppercase tracking-wider whitespace-nowrap cursor-pointer ${
+                aria-label={profile.isSignedIn ? `Account: ${profile.fullName}` : 'Sign in'}
+                className={`tactile-btn inline-flex items-center justify-center gap-2 min-w-[40px] h-10 sm:h-auto px-3 sm:px-4 sm:py-2 rounded-full text-xs font-extrabold uppercase tracking-wider whitespace-nowrap cursor-pointer ${
                   profile.isSignedIn
                     ? 'bg-[#D9F238] text-[#111827] hover:bg-[#E5D4FF]'
                     : 'bg-[#172554] text-[#F7F5EE] hover:bg-[#0F766E]'
@@ -873,7 +701,7 @@ export default function LandingPageApp() {
                 {profile.isSignedIn ? (
                   <>
                     <UserCheck className="w-4 h-4 shrink-0" />
-                    <span className="max-w-[96px] truncate hidden sm:inline">
+                    <span className="max-w-[90px] truncate hidden sm:inline">
                       Hi, {profile.fullName.split(' ')[0]}
                     </span>
                   </>
@@ -886,106 +714,458 @@ export default function LandingPageApp() {
               </button>
             </div>
           </div>
+
+          {/* Mobile Expandable Search Input (Full Width, Zero Squish) */}
+          {mobileSearchOpen && (
+            <div className="md:hidden pb-3">
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#4B5563] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={mobileSearchInputRef}
+                  type="search"
+                  value={globalQuery}
+                  onFocus={() => setSearchFocused(true)}
+                  onChange={(e) => {
+                    setGlobalQuery(e.target.value);
+                    setSearchFocused(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && globalQuery.trim().length >= 2) {
+                      recordSearchTerm(globalQuery);
+                    }
+                  }}
+                  placeholder="Search notebooks, paper, tees, mugs, gifts..."
+                  aria-label="Search products across all stores"
+                  className="w-full h-11 pl-10 pr-10 text-sm bg-white border-2 border-[#111827] rounded-full text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
+                />
+                {globalQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGlobalQuery('');
+                      setGlobalDeptFilter('all');
+                    }}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-[#4B5563] hover:bg-[#F7F5EE] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Full-Viewport-Safe Global Search Dropdown (Mobile full width, Desktop centered) */}
+          {showSearchDropdown && (
+            <div
+              role="region"
+              aria-label="Global product search and navigation"
+              className="absolute left-3.5 right-3.5 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-[540px] lg:w-[580px] top-[calc(100%+6px)] z-50 bg-white border-2 border-[#111827] rounded-2xl shadow-[6px_6px_0px_#111827] overflow-hidden max-h-[75dvh] flex flex-col"
+            >
+              {!hasActiveQuery ? (
+                <div className="divide-y divide-[#E2E8F0] overflow-y-auto">
+                  {/* Recent Searches */}
+                  <div className="p-4">
+                    <div className="flex items-center justify-between gap-2 mb-2.5">
+                      <p className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-[#4B5563]">
+                        <History className="w-3.5 h-3.5 text-[#172554]" />
+                        <span>Recent Searches</span>
+                      </p>
+                      {recentSearches.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleClearRecentSearches}
+                          className="text-[11px] font-bold text-[#B91C1C] hover:underline cursor-pointer"
+                        >
+                          Clear all
+                        </button>
+                      )}
+                    </div>
+
+                    {recentSearches.length === 0 ? (
+                      <p className="text-xs text-[#6B7280]">
+                        Your recent searches across Stationery, Print Studio, and Gifts will appear here for one-tap access.
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {recentSearches.map((term) => (
+                          <div
+                            key={term}
+                            className="inline-flex items-center rounded-lg border border-[#CBD5E1] bg-[#F7F5EE] hover:border-[#111827] transition-colors"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setGlobalQuery(term);
+                                setGlobalDeptFilter('all');
+                                recordSearchTerm(term);
+                              }}
+                              className="px-2.5 py-1.5 text-xs font-bold text-[#111827] hover:text-[#1E40AF] cursor-pointer"
+                            >
+                              {term}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveRecentSearch(term)}
+                              aria-label={`Remove ${term} from recent searches`}
+                              className="pr-2 pl-0.5 py-1.5 text-[#6B7280] hover:text-[#B91C1C] cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Popular Categories */}
+                  <div className="p-4 bg-[#FAF9F5]">
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-[#4B5563] mb-3">
+                      <TrendingUp className="w-3.5 h-3.5 text-[#0F766E]" />
+                      <span>Popular Categories</span>
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {popularCategoriesWithCounts.map((cat) => {
+                        const storeMeta = STORE_THEMES[cat.department];
+                        return (
+                          <div
+                            key={cat.id}
+                            className="group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white border border-[#111827]/15 hover:border-[#111827] hover:bg-[#F7F5EE] transition-colors"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setGlobalQuery(cat.query);
+                                setGlobalDeptFilter(cat.department);
+                                recordSearchTerm(cat.label);
+                              }}
+                              className="text-left min-w-0 flex-1 cursor-pointer"
+                            >
+                              <p className="text-xs font-extrabold text-[#111827] group-hover:text-[#1E40AF] truncate">
+                                {cat.label}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-[#4B5563] truncate">
+                                <span
+                                  className="font-bold"
+                                  style={{ color: storeMeta.accentHex }}
+                                >
+                                  {storeMeta.shortName}
+                                </span>
+                                <span aria-hidden="true"> · </span>
+                                <span>{cat.itemCount} picks</span>
+                              </p>
+                            </button>
+                            <Link
+                              href={cat.href}
+                              onClick={() => {
+                                recordSearchTerm(cat.label);
+                                setSearchFocused(false);
+                                setMobileSearchOpen(false);
+                              }}
+                              aria-label={`Browse ${cat.label} in ${storeMeta.shortName}`}
+                              className="w-8 h-8 rounded-lg border border-[#111827]/15 bg-[#F7F5EE] group-hover:bg-[#172554] group-hover:text-[#D9F238] flex items-center justify-center shrink-0 transition-colors"
+                            >
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                            </Link>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Department Filter Tabs */}
+                  <div className="px-3.5 py-2.5 bg-[#F7F5EE] border-b-2 border-[#111827] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                    {(
+                      [
+                        { id: 'all', label: `All (${searchDeptCounts.all})` },
+                        { id: 'stationery', label: `Stationery (${searchDeptCounts.stationery})` },
+                        { id: 'printing', label: `Print (${searchDeptCounts.printing})` },
+                        { id: 'gifts', label: `Gifts (${searchDeptCounts.gifts})` },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setGlobalDeptFilter(tab.id)}
+                        className={`px-3 py-1.5 text-[11px] font-bold rounded-full border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          globalDeptFilter === tab.id
+                            ? 'bg-[#172554] text-[#D9F238] border-[#111827]'
+                            : 'bg-white text-[#111827] border-[#CBD5E1] hover:border-[#111827]'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Results List */}
+                  <div className="flex-1 overflow-y-auto divide-y divide-[#E2E8F0]">
+                    {filteredGlobalResults.length === 0 ? (
+                      <div className="p-5 text-center space-y-3">
+                        <div>
+                          <p className="text-sm font-bold text-[#111827]">
+                            No products matching &ldquo;{globalQuery}&rdquo;
+                          </p>
+                          <p className="text-xs text-[#4B5563] mt-1">
+                            Try one of our popular categories below:
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap justify-center gap-1.5">
+                          {popularCategoriesWithCounts.slice(0, 4).map((cat) => (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => {
+                                setGlobalQuery(cat.query);
+                                setGlobalDeptFilter(cat.department);
+                                recordSearchTerm(cat.label);
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-[#F7F5EE] border border-[#111827]/20 hover:border-[#111827] text-xs font-bold text-[#111827] cursor-pointer"
+                            >
+                              {cat.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      filteredGlobalResults.slice(0, 8).map((prod) => {
+                        const storeTheme = STORE_THEMES[prod.department];
+                        const avail = isProductAvailable(prod);
+                        return (
+                          <Link
+                            key={prod.id}
+                            href={`${storeTheme.route}?product=${encodeURIComponent(prod.id)}`}
+                            onClick={() => {
+                              recordSearchTerm(globalQuery);
+                              setSearchFocused(false);
+                              setMobileSearchOpen(false);
+                            }}
+                            className="flex items-center gap-3 px-4 py-3 hover:bg-[#F7F5EE] transition-colors group"
+                          >
+                            <div className="relative w-12 h-12 rounded-lg overflow-hidden border border-[#111827]/20 bg-[#F7F5EE] shrink-0">
+                              <SafeProductImage
+                                src={prod.image}
+                                alt={prod.name}
+                                className="object-cover"
+                                sizes="48px"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-bold text-[#111827] group-hover:text-[#1E40AF] truncate">
+                                {prod.name}
+                              </p>
+                              <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[#4B5563] truncate">
+                                <span
+                                  className="font-bold shrink-0"
+                                  style={{ color: storeTheme.accentHex }}
+                                >
+                                  {storeTheme.shortName}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span className="truncate">{prod.subcategory}</span>
+                                {!avail && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="text-[#B91C1C] font-bold shrink-0">Sold Out</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <p className="font-mono text-sm font-extrabold text-[#111827] tabular-nums">
+                                {formatINR(prod.price)}
+                              </p>
+                              <span className="text-[10px] font-bold text-[#1E40AF] inline-flex items-center gap-0.5">
+                                Open <ArrowUpRight className="w-3 h-3" />
+                              </span>
+                            </div>
+                          </Link>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* Quick Store Search Footer */}
+                  {globalSearchMatches.length > 0 && (
+                    <div className="px-4 py-2.5 bg-[#F7F5EE] border-t border-[#111827]/15 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold shrink-0">
+                      <span className="text-[#4B5563]">Filter full store:</span>
+                      <div className="flex items-center gap-3">
+                        <Link
+                          href={`/stationery?q=${encodeURIComponent(globalQuery.trim())}`}
+                          onClick={() => {
+                            recordSearchTerm(globalQuery);
+                            setSearchFocused(false);
+                            setMobileSearchOpen(false);
+                          }}
+                          className="text-[#1E40AF] hover:underline whitespace-nowrap"
+                        >
+                          Stationery
+                        </Link>
+                        <Link
+                          href={`/print?q=${encodeURIComponent(globalQuery.trim())}`}
+                          onClick={() => {
+                            recordSearchTerm(globalQuery);
+                            setSearchFocused(false);
+                            setMobileSearchOpen(false);
+                          }}
+                          className="text-[#0F766E] hover:underline whitespace-nowrap"
+                        >
+                          Print Studio
+                        </Link>
+                        <Link
+                          href={`/gifts?q=${encodeURIComponent(globalQuery.trim())}`}
+                          onClick={() => {
+                            recordSearchTerm(globalQuery);
+                            setSearchFocused(false);
+                            setMobileSearchOpen(false);
+                          }}
+                          className="text-[#701A75] hover:underline whitespace-nowrap"
+                        >
+                          Gifts
+                        </Link>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
       </header>
 
-      {/* Elaborate True Colors Gwalior Hero Section */}
+      {/* Non-Sticky Mobile & Tablet Quick Store Shortcut Strip (keeps sticky header under 10% height!) */}
+      <nav
+        aria-label="Quick store links"
+        className="lg:hidden bg-white border-b-2 border-[#111827] px-3.5 sm:px-6 py-2.5"
+      >
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <Link
+            href="/stationery"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#EFF6FF] border border-[#1E40AF]/30 text-xs font-extrabold text-[#1E40AF] whitespace-nowrap shrink-0"
+          >
+            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+            <span>Stationery</span>
+          </Link>
+          <Link
+            href="/print"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#F0FDFA] border border-[#0F766E]/30 text-xs font-extrabold text-[#0F766E] whitespace-nowrap shrink-0"
+          >
+            <Printer className="w-3.5 h-3.5 shrink-0" />
+            <span>Print Studio</span>
+          </Link>
+          <Link
+            href="/gifts"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#FDF2F8] border border-[#701A75]/30 text-xs font-extrabold text-[#701A75] whitespace-nowrap shrink-0"
+          >
+            <Gift className="w-3.5 h-3.5 shrink-0" />
+            <span>Gifts</span>
+          </Link>
+          <a
+            href="#gwalior-contact"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#F7F5EE] border border-[#111827]/20 text-xs font-bold text-[#111827] whitespace-nowrap shrink-0"
+          >
+            <MapPin className="w-3.5 h-3.5 shrink-0" />
+            <span>Gwalior Shop</span>
+          </a>
+        </div>
+      </nav>
+
+      {/* True Colors Gwalior Hero Section (Live-Editable from Shopkeeper Store Designer) */}
       <section className="relative bg-[#172554] text-[#F7F5EE] border-b-2 border-[#111827] overflow-hidden">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 lg:py-20">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-center">
             {/* Hero Editorial Copy */}
-            <div className="lg:col-span-7 space-y-6">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/25 text-xs font-mono font-bold uppercase tracking-[0.14em] text-[#D9F238]">
+            <div className="lg:col-span-7 space-y-5 sm:space-y-6">
+              <div className="inline-flex items-center gap-2 text-[11px] sm:text-xs font-mono font-bold uppercase tracking-[0.12em] text-[#D9F238]">
                 <MapPin className="w-3.5 h-3.5 shrink-0" />
-                <span>Direct from City Centre, Gwalior · Shipping Pan-India</span>
+                <span>{design.heroLocationLine}</span>
               </div>
 
-              <h1 className="font-display text-4xl sm:text-5xl lg:text-[62px] font-extrabold tracking-tight leading-[1.03] [text-wrap:balance]">
-                Color, Craft and Print from Gwalior
+              <h1 className="font-display text-[2rem] sm:text-5xl lg:text-[54px] xl:text-[60px] font-extrabold tracking-tight leading-[1.06] [text-wrap:balance]">
+                {design.heroHeadline}
               </h1>
 
-              <p className="text-base sm:text-lg text-[#E2E8F0] leading-relaxed max-w-[56ch]">
-                Welcome to <strong className="text-white">True Colors</strong>—three
-                dedicated, deeply personalized stores under one unified login. Shop
-                everyday &amp; bulk stationery, preview custom prints live, or send
-                ready-to-gift hampers at honest press-direct Indian prices.
+              <p className="text-sm sm:text-lg text-[#E2E8F0] leading-relaxed max-w-[54ch]">
+                {design.heroSubtext}
               </p>
 
-              {/* Direct Store Entry CTAs */}
-              <div className="flex flex-wrap items-center gap-3 pt-1">
+              {/* Direct Store Entry CTAs (Full-width stacked buttons on phones, clean inline row on tablet/laptop/PC) */}
+              <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-3 pt-1">
                 <Link
                   href="/stationery"
-                  className="tactile-btn-lime inline-flex items-center gap-2 px-5 py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] hover:bg-white rounded-full"
+                  className="tactile-btn-lime inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] hover:bg-white rounded-full whitespace-nowrap"
                 >
-                  <BookOpen className="w-4 h-4" />
-                  <span>Stationery Store</span>
-                  <ArrowUpRight className="w-4 h-4" />
+                  <BookOpen className="w-4 h-4 shrink-0" />
+                  <span>{design.primaryCtaLabel}</span>
+                  <ArrowUpRight className="w-4 h-4 shrink-0" />
                 </Link>
                 <Link
                   href="/print"
-                  className="tactile-btn inline-flex items-center gap-2 px-5 py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#0F766E] text-white hover:bg-[#115E59] rounded-full"
+                  className="tactile-btn inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#0F766E] text-white hover:bg-[#115E59] rounded-full whitespace-nowrap"
                 >
-                  <Printer className="w-4 h-4" />
-                  <span>Print Studio</span>
-                  <ArrowUpRight className="w-4 h-4" />
+                  <Printer className="w-4 h-4 shrink-0" />
+                  <span>{design.secondaryCtaLabel}</span>
+                  <ArrowUpRight className="w-4 h-4 shrink-0" />
                 </Link>
                 <Link
                   href="/gifts"
-                  className="tactile-btn inline-flex items-center gap-2 px-5 py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#F5C6D6] text-[#111827] hover:bg-white rounded-full"
+                  className="tactile-btn inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#F5C6D6] text-[#111827] hover:bg-white rounded-full whitespace-nowrap"
                 >
-                  <Gift className="w-4 h-4" />
-                  <span>Gifts Store</span>
-                  <ArrowUpRight className="w-4 h-4" />
+                  <Gift className="w-4 h-4 shrink-0" />
+                  <span>{design.giftsCtaLabel}</span>
+                  <ArrowUpRight className="w-4 h-4 shrink-0" />
                 </Link>
               </div>
 
-              {/* Psychological Trust & Value Metrics Strip */}
-              <div className="pt-4 grid grid-cols-2 sm:grid-cols-4 gap-4 border-t border-white/15">
+              {/* Trust & Live Offer Metrics Strip */}
+              <div className="pt-4 grid grid-cols-2 sm:grid-cols-4 gap-3.5 sm:gap-4 border-t border-white/15">
                 <div>
-                  <p className="font-display text-2xl font-extrabold text-[#D9F238] tabular-nums">
+                  <p className="font-display text-xl sm:text-2xl font-extrabold text-[#D9F238] tabular-nums">
                     18,400+
                   </p>
                   <p className="text-xs text-[#CBD5E1] mt-0.5">Orders Delivered</p>
                 </div>
                 <div>
-                  <p className="font-display text-2xl font-extrabold text-white tabular-nums">
+                  <p className="font-display text-xl sm:text-2xl font-extrabold text-white tabular-nums">
                     4.9★
                   </p>
-                  <p className="text-xs text-[#CBD5E1] mt-0.5">Verified Customer Rating</p>
+                  <p className="text-xs text-[#CBD5E1] mt-0.5">Customer Rating</p>
                 </div>
                 <div>
-                  <p className="font-display text-2xl font-extrabold text-[#F5C6D6] tabular-nums">
-                    Up to 24%
+                  <p className="font-display text-xl sm:text-2xl font-extrabold text-[#F5C6D6] tabular-nums">
+                    Up to {design.bulkOfferPercent}%
                   </p>
                   <p className="text-xs text-[#CBD5E1] mt-0.5">Bulk Paper &amp; Print Off</p>
                 </div>
                 <div>
-                  <p className="font-display text-2xl font-extrabold text-white">
-                    Same Day
+                  <p className="font-display text-xl sm:text-2xl font-extrabold text-white leading-tight">
+                    {design.deliveryDaysLabel}
                   </p>
-                  <p className="text-xs text-[#CBD5E1] mt-0.5">Gwalior Local Dispatch</p>
+                  <p className="text-xs text-[#CBD5E1] mt-0.5">{design.deliveryDaysSubtext}</p>
                 </div>
               </div>
             </div>
 
             {/* Hero Visual Showcase Card */}
             <div className="lg:col-span-5">
-              <div className="relative rounded-2xl border-2 border-[#111827] shadow-[8px_8px_0px_#D9F238] overflow-hidden bg-[#F7F5EE]">
+              <div className="relative rounded-2xl border-2 border-[#111827] shadow-[6px_6px_0px_#D9F238] sm:shadow-[8px_8px_0px_#D9F238] overflow-hidden bg-[#F7F5EE]">
                 <div className="relative aspect-[4/3] w-full">
                   <SafeProductImage
                     src={IMAGE_PRESETS.hero.src}
                     alt="True Colors Gwalior Stationery, Print & Gifts Craft Flat-Lay"
                     priority
                     className="object-cover"
-                    sizes="(max-width: 1024px) 100vw, 42vw"
+                    sizes="(max-width: 768px) 94vw, (max-width: 1024px) 90vw, 42vw"
                   />
                 </div>
-                <div className="p-4 sm:p-5 bg-white text-[#111827] border-t-2 border-[#111827] flex items-center justify-between gap-3">
-                  <div>
+                <div className="p-4 sm:p-5 bg-white text-[#111827] border-t-2 border-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
                     <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#0F766E]">
                       One Account · Three Focused Stores
                     </p>
-                    <p className="text-sm font-extrabold text-[#111827] mt-0.5">
+                    <p className="text-sm font-extrabold text-[#111827] mt-0.5 leading-snug">
                       {profile.isSignedIn
                         ? `Welcome back, ${profile.fullName} — your address is ready in all 3 stores.`
                         : 'Sign in once here to auto-fill checkout across Stationery, Print & Gifts.'}
@@ -994,7 +1174,7 @@ export default function LandingPageApp() {
                   <button
                     type="button"
                     onClick={() => setLoginModalOpen(true)}
-                    className="px-3.5 py-2 rounded-full border-2 border-[#111827] bg-[#D9F238] text-[#111827] text-xs font-extrabold whitespace-nowrap hover:bg-[#172554] hover:text-white transition-colors cursor-pointer shrink-0"
+                    className="self-start sm:self-center min-h-[40px] px-4 py-2 rounded-full border-2 border-[#111827] bg-[#D9F238] text-[#111827] text-xs font-extrabold whitespace-nowrap hover:bg-[#172554] hover:text-white transition-colors cursor-pointer shrink-0"
                   >
                     {profile.isSignedIn ? 'Edit Profile' : 'Sign In'}
                   </button>
@@ -1019,19 +1199,18 @@ export default function LandingPageApp() {
         >
           <div className="max-w-2xl">
             <p className="text-xs font-mono font-bold uppercase tracking-[0.16em] text-[#0F766E]">
-              Choose Your Dedicated Store
+              Pick a Section
             </p>
             <h2 className="mt-2 font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-[#111827] [text-wrap:balance]">
-              Three Tailored Stores. Zero Clutter.
+              Three Focused Stores, One Account
             </h2>
             <p className="mt-3 text-sm sm:text-base text-[#4B5563] leading-relaxed">
-              Buying school paper shouldn&apos;t mix with custom team tees or wedding gifts.
-              Each store opens its own personalized experience, filters, cart, and order
-              tracker—while sharing your single True Colors login.
+              Office paper orders shouldn&apos;t get mixed up with custom T-shirts or wedding gifts.
+              Each store keeps its own cart, filters, and order tracker while sharing your saved address.
             </p>
           </div>
           <div className="px-4 py-2.5 bg-white border-2 border-[#111827] rounded-xl shadow-[3px_3px_0px_#111827] text-xs font-bold text-[#111827] shrink-0">
-            <span className="text-[#0F766E]">100% Isolated Carts</span> · Shared Name &amp; Address
+            <span className="text-[#0F766E]">Separate Carts</span> · One Saved Address
           </div>
         </motion.div>
 
@@ -1123,56 +1302,56 @@ export default function LandingPageApp() {
 
       {/* Between-Section Live Offer Strip #1 */}
       <MidSectionPromoBar
-        eyebrow="Smart Bulk Paper Deal"
-        title="Ordering 2,000+ sheets for coaching, school, or office? Unlock up to 24% instant bulk slab savings!"
-        ctaLabel="Open Bulk Paper Calculator"
+        eyebrow={`Bulk Paper Offer · Up to ${design.bulkOfferPercent}% Off`}
+        title={design.bulkOfferStripTitle}
+        ctaLabel={design.bulkOfferStripCta}
         targetStore="stationery"
         tone="lime"
       />
 
-      {/* Why True Colors — Psychological Value & Smart Bulk Advantage */}
+      {/* Why True Colors — Staggered Entrance + Hover Scale-Up Grid */}
       <section
         id="bulk-value"
-        className="max-w-[1360px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-14 lg:py-18"
+        className="max-w-[1360px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-14 lg:py-18 [content-visibility:auto] [contain-intrinsic-size:1px_560px]"
       >
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-6 space-y-5">
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 18 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.45, ease: REVEAL_EASE }}
+              transition={{ duration: 0.4, ease: REVEAL_EASE }}
               className="space-y-4"
             >
               <p className="text-xs font-mono font-bold uppercase tracking-[0.16em] text-[#1E40AF]">
-                Why True Colors · Honest Press-Direct Pricing
+                Why Shop at True Colors · Direct Gwalior Rates
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-[#111827] [text-wrap:balance]">
-                Buy Smarter: Why 2,000 Sheets Beats Buying 500 at a Time
+                Save More When You Buy in Bundles
               </h2>
               <p className="text-sm sm:text-base text-[#4B5563] leading-relaxed">
-                Whether you run a coaching institute in Lashkar, a school office in Gwalior,
-                or a growing Indian startup, our built-in Bulk Calculator shows the exact
-                per-ream drop before you add to cart—so you never overpay for small packs.
+                Running a coaching class in Lashkar, a school office, or a local business?
+                Our bulk calculator shows the exact per-ream price drop right on the product
+                page — up to {design.bulkOfferPercent}% off on bigger orders.
               </p>
             </motion.div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-              {WHY_TRUE_COLORS_ITEMS.map((item, idx) => {
+            <motion.div
+              variants={WHY_GRID_VARIANTS}
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, amount: 0.15 }}
+              className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2"
+            >
+              {WHY_TRUE_COLORS_ITEMS.map((item) => {
                 const Icon = item.icon;
                 return (
-                  <motion.div
+                  <motion.article
                     key={item.id}
-                    initial={{ opacity: 0, y: 22 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true, amount: 0.15 }}
-                    transition={{
-                      duration: 0.45,
-                      delay: idx * 0.08,
-                      ease: REVEAL_EASE,
-                    }}
-                    whileHover={{ y: -3 }}
-                    className="bg-white border-2 border-[#111827] rounded-2xl p-4 shadow-[4px_4px_0px_#111827]"
+                    variants={WHY_CARD_VARIANTS}
+                    whileHover={{ scale: 1.03, y: -3 }}
+                    transition={{ duration: 0.2, ease: REVEAL_EASE }}
+                    className="bg-white border-2 border-[#111827] rounded-2xl p-4 shadow-[4px_4px_0px_#111827] will-change-transform"
                   >
                     <Icon className="w-5 h-5 mb-2" style={{ color: item.iconColor }} />
                     <h3 className="font-display text-base font-extrabold text-[#111827]">
@@ -1181,10 +1360,10 @@ export default function LandingPageApp() {
                     <p className="text-xs text-[#4B5563] mt-1 leading-relaxed">
                       {item.body}
                     </p>
-                  </motion.div>
+                  </motion.article>
                 );
               })}
-            </div>
+            </motion.div>
           </div>
 
           {/* Interactive Comparison Card: 500 vs 2,000 vs 5,000 Sheets */}
@@ -1208,57 +1387,57 @@ export default function LandingPageApp() {
                 <Sparkles className="w-6 h-6 text-[#D9F238]" />
               </div>
 
-              <div className="p-6 space-y-3.5">
-                <div className="p-4 rounded-xl border-2 border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-between gap-4">
-                  <div>
+              <div className="p-4 sm:p-6 space-y-3.5">
+                <div className="p-3.5 sm:p-4 rounded-xl border-2 border-[#E2E8F0] bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+                  <div className="min-w-0">
                     <p className="text-xs font-mono font-bold uppercase text-[#64748B]">
                       Standard Pack
                     </p>
-                    <p className="font-display text-lg font-extrabold text-[#111827]">
+                    <p className="font-display text-base sm:text-lg font-extrabold text-[#111827]">
                       1 Ream (500 Sheets)
                     </p>
                     <p className="text-xs text-[#4B5563]">Good for light home printing</p>
                   </div>
-                  <div className="text-right">
-                    <p className="font-mono text-lg font-extrabold text-[#111827] tabular-nums">₹340</p>
+                  <div className="sm:text-right shrink-0">
+                    <p className="font-mono text-base sm:text-lg font-extrabold text-[#111827] tabular-nums">₹340</p>
                     <p className="text-[11px] font-mono text-[#64748B] tabular-nums">₹340 / ream</p>
                   </div>
                 </div>
 
-                <div className="p-4 rounded-xl border-2 border-[#111827] bg-[#D9F238]/35 shadow-[3px_3px_0px_#111827] flex items-center justify-between gap-4">
-                  <div>
+                <div className="p-3.5 sm:p-4 rounded-xl border-2 border-[#111827] bg-[#D9F238]/35 shadow-[3px_3px_0px_#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+                  <div className="min-w-0">
                     <span className="inline-block px-2 py-0.5 rounded bg-[#172554] text-[#D9F238] text-[10px] font-mono font-extrabold uppercase">
                       Recommended Value · Save 10%
                     </span>
-                    <p className="font-display text-lg font-extrabold text-[#111827] mt-1">
+                    <p className="font-display text-base sm:text-lg font-extrabold text-[#111827] mt-1">
                       5 Reams (2,500 Sheets)
                     </p>
                     <p className="text-xs text-[#111827] font-medium">
                       Free express shipping unlocked + GST invoice
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="font-mono text-lg font-extrabold text-[#0F766E] tabular-nums">₹1,530</p>
+                  <div className="sm:text-right shrink-0">
+                    <p className="font-mono text-base sm:text-lg font-extrabold text-[#0F766E] tabular-nums">₹1,530</p>
                     <p className="text-[11px] font-mono font-bold text-[#0F766E] tabular-nums">
                       ₹306 / ream · Save ₹170
                     </p>
                   </div>
                 </div>
 
-                <div className="p-4 rounded-xl border-2 border-[#1E40AF] bg-[#EFF6FF] flex items-center justify-between gap-4">
-                  <div>
+                <div className="p-3.5 sm:p-4 rounded-xl border-2 border-[#1E40AF] bg-[#EFF6FF] flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+                  <div className="min-w-0">
                     <span className="inline-block px-2 py-0.5 rounded bg-[#1E40AF] text-white text-[10px] font-mono font-extrabold uppercase">
-                      Institutional Box · Save 18%–24%
+                      Institutional Box · Save up to {design.bulkOfferPercent}%
                     </span>
-                    <p className="font-display text-lg font-extrabold text-[#111827] mt-1">
+                    <p className="font-display text-base sm:text-lg font-extrabold text-[#111827] mt-1">
                       10–25 Reams (5,000+ Sheets)
                     </p>
                     <p className="text-xs text-[#4B5563]">
                       Best for schools, coaching centres &amp; offices
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="font-mono text-lg font-extrabold text-[#1E40AF] tabular-nums">
+                  <div className="sm:text-right shrink-0">
+                    <p className="font-mono text-base sm:text-lg font-extrabold text-[#1E40AF] tabular-nums">
                       From ₹258/ream
                     </p>
                     <p className="text-[11px] font-mono font-bold text-[#1E40AF] tabular-nums">
@@ -1269,10 +1448,10 @@ export default function LandingPageApp() {
 
                 <Link
                   href="/stationery"
-                  className="tactile-btn w-full py-3 px-5 rounded-full bg-[#172554] hover:bg-[#1E40AF] text-[#F7F5EE] text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 mt-2"
+                  className="tactile-btn w-full min-h-[44px] py-3 px-5 rounded-full bg-[#172554] hover:bg-[#1E40AF] text-[#F7F5EE] text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 mt-2 text-center"
                 >
                   <span>Try Live Calculator in Stationery Store</span>
-                  <ArrowUpRight className="w-4 h-4" />
+                  <ArrowUpRight className="w-4 h-4 shrink-0" />
                 </Link>
               </div>
             </div>
@@ -1282,22 +1461,22 @@ export default function LandingPageApp() {
 
       {/* Between-Section Live Offer Strip #2 */}
       <MidSectionPromoBar
-        eyebrow="Live Print Studio"
-        title="Type your college club, startup logo, or custom gift name — preview live before you place your order."
-        ctaLabel="Launch Custom Print Studio"
+        eyebrow="Custom Print Desk"
+        title="Add your college club name, business logo, or a personal line — preview it live before you order."
+        ctaLabel="Open Print Studio"
         targetStore="printing"
         tone="lilac"
       />
 
-      {/* Verified Customer Stories & Photo Reviews Showcase */}
-      <section className="max-w-[1360px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-14 lg:py-18">
+      {/* Customer Reviews Showcase */}
+      <section className="max-w-[1360px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-14 lg:py-18 [content-visibility:auto] [contain-intrinsic-size:1px_540px]">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
           <div>
             <p className="text-xs font-mono font-bold uppercase tracking-[0.16em] text-[#701A75]">
-              Verified Buyers &amp; Photo Reviews
+              Customer Reviews
             </p>
             <h2 className="mt-2 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-[#111827]">
-              Loved Across Gwalior &amp; India
+              What Buyers Say About Us
             </h2>
           </div>
           <p className="text-xs font-semibold text-[#4B5563] inline-flex items-center gap-1.5">
@@ -1380,25 +1559,23 @@ export default function LandingPageApp() {
         tone="rose"
       />
 
-      {/* Gwalior Studio & Contact Hub — EXCLUSIVELY on the Landing Page */}
+      {/* Gwalior Shop & Contact Hub */}
       <section
         id="gwalior-contact"
-        className="bg-white border-b-2 border-[#111827]"
+        className="bg-white border-b-2 border-[#111827] [content-visibility:auto] [contain-intrinsic-size:1px_460px]"
       >
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-18">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
             <div className="lg:col-span-5 space-y-4">
               <p className="text-xs font-mono font-bold uppercase tracking-[0.16em] text-[#0F766E]">
-                Visit or Contact Our Flagship Studio
+                Visit Our Shop in Gwalior
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-[#111827] [text-wrap:balance]">
-                Rooted in Gwalior, Madhya Pradesh
+                True Colors, City Centre, Gwalior
               </h2>
               <p className="text-sm sm:text-base text-[#4B5563] leading-relaxed">
-                Every paper ream, custom printed tee, and ribbon-wrapped gift box is
-                inspected and dispatched from our City Centre, Lashkar studio. Walk in for
-                paper samples, urgent coaching bulk orders, or custom wedding &amp;
-                corporate print runs.
+                Drop by our shop in Lashkar to feel paper samples, place urgent school or
+                coaching bulk orders, or pick up custom printed T-shirts and gift boxes directly.
               </p>
               <div className="pt-2 flex flex-wrap gap-3">
                 <a
@@ -1448,10 +1625,10 @@ export default function LandingPageApp() {
                   Studio &amp; Dispatch Hours
                 </p>
                 <p className="mt-1.5 text-sm font-extrabold text-[#111827]">
-                  Mon – Sat · 10:00 AM – 8:30 PM IST
+                  {design.deliveryDaysLabel}
                 </p>
                 <p className="mt-0.5 text-xs text-[#4B5563]">
-                  Same-day dispatch on orders before 4:00 PM
+                  {design.deliveryDaysSubtext}
                 </p>
               </div>
 
@@ -1470,8 +1647,13 @@ export default function LandingPageApp() {
         </div>
       </section>
 
-      {/* Collapsible Institutional & Shipping FAQ */}
-      <FaqSection />
+      {/* Instant Collapsible FAQ */}
+      <FaqSection
+        bulkOfferPercent={design.bulkOfferPercent}
+        deliveryDaysLabel={design.deliveryDaysLabel}
+        deliveryDaysSubtext={design.deliveryDaysSubtext}
+        freeShippingAbove={design.freeShippingAbove}
+      />
 
       {/* Public Landing Footer (Zero Shopkeeper Link) */}
       <footer className="bg-[#0F172A] text-[#E2E8F0] border-t-2 border-[#111827]">
@@ -1485,44 +1667,44 @@ export default function LandingPageApp() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 text-xs font-bold">
-            <Link href="/stationery" className="hover:text-[#D9F238] transition-colors">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 text-xs font-bold">
+            <Link href="/stationery" className="py-1 hover:text-[#D9F238] transition-colors">
               Stationery Store
             </Link>
-            <Link href="/print" className="hover:text-[#D9F238] transition-colors">
+            <Link href="/print" className="py-1 hover:text-[#D9F238] transition-colors">
               Print Studio
             </Link>
-            <Link href="/gifts" className="hover:text-[#D9F238] transition-colors">
+            <Link href="/gifts" className="py-1 hover:text-[#D9F238] transition-colors">
               Gifts Store
             </Link>
-            <span className="text-white/25" aria-hidden="true">
+            <span className="hidden sm:inline text-white/25" aria-hidden="true">
               |
             </span>
             <button
               type="button"
               onClick={() => openLegal('privacy')}
-              className="hover:text-[#D9F238] transition-colors cursor-pointer"
+              className="py-1 hover:text-[#D9F238] transition-colors cursor-pointer"
             >
               Privacy
             </button>
             <button
               type="button"
               onClick={() => openLegal('terms')}
-              className="hover:text-[#D9F238] transition-colors cursor-pointer"
+              className="py-1 hover:text-[#D9F238] transition-colors cursor-pointer"
             >
               Terms
             </button>
             <button
               type="button"
               onClick={() => openLegal('refunds')}
-              className="hover:text-[#D9F238] transition-colors cursor-pointer"
+              className="py-1 hover:text-[#D9F238] transition-colors cursor-pointer"
             >
               Returns
             </button>
             <button
               type="button"
               onClick={() => openLegal('shipping')}
-              className="hover:text-[#D9F238] transition-colors cursor-pointer"
+              className="py-1 hover:text-[#D9F238] transition-colors cursor-pointer"
             >
               Shipping &amp; GST
             </button>
@@ -1535,57 +1717,61 @@ export default function LandingPageApp() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 bg-[#172554] text-[#D9F238] border-2 border-[#111827] rounded-full shadow-[4px_4px_0px_#111827] text-xs font-extrabold"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-24px)] px-5 py-2.5 bg-[#172554] text-[#D9F238] border-2 border-[#111827] rounded-full shadow-[4px_4px_0px_#111827] text-xs font-extrabold text-center"
         >
           {quickToast}
         </div>
       )}
 
-      {/* Unified Single Login Modal */}
-      <UnifiedLoginModal
-        isOpen={loginModalOpen}
-        profile={profile}
-        onSaveProfile={(next) => {
-          setProfile(next);
-          saveCustomerProfile(next);
-          showToast(
-            `Signed in as ${next.fullName} — synced across Stationery, Print Studio & Gifts`
-          );
-        }}
-        onSignOut={() => {
-          const cleared: UnifiedCustomerProfile = {
-            ...DEFAULT_CUSTOMER_PROFILE,
-            isSignedIn: false,
-          };
-          setProfile(cleared);
-          saveCustomerProfile(cleared);
-          showToast('Signed out of True Colors');
-        }}
-        onOpenOrderTracker={() => {
-          setTrackerOrderId(null);
-          setTrackerModalOpen(true);
-        }}
-        onClose={() => setLoginModalOpen(false)}
-      />
+      {/* Lazy-Loaded Modals — Zero JS parsed until opened */}
+      {loginModalOpen && (
+        <UnifiedLoginModal
+          isOpen={loginModalOpen}
+          profile={profile}
+          onSaveProfile={(next) => {
+            setProfile(next);
+            saveCustomerProfile(next);
+            showToast(
+              `Signed in as ${next.fullName} — synced across Stationery, Print Studio & Gifts`
+            );
+          }}
+          onSignOut={() => {
+            const cleared: UnifiedCustomerProfile = {
+              ...DEFAULT_CUSTOMER_PROFILE,
+              isSignedIn: false,
+            };
+            setProfile(cleared);
+            saveCustomerProfile(cleared);
+            showToast('Signed out of True Colors');
+          }}
+          onOpenOrderTracker={() => {
+            setTrackerOrderId(null);
+            setTrackerModalOpen(true);
+          }}
+          onClose={() => setLoginModalOpen(false)}
+        />
+      )}
 
-      {/* Cross-Store Real-Time Order Tracker Modal */}
-      <OrderTrackerModal
-        isOpen={trackerModalOpen}
-        orders={allStoreOrders}
-        initialOrderId={trackerOrderId}
-        profile={profile}
-        defaultDepartment="all"
-        onOpenProfile={() => setLoginModalOpen(true)}
-        onClose={() => setTrackerModalOpen(false)}
-      />
+      {trackerModalOpen && (
+        <OrderTrackerModal
+          isOpen={trackerModalOpen}
+          orders={allStoreOrders}
+          initialOrderId={trackerOrderId}
+          profile={profile}
+          defaultDepartment="all"
+          onOpenProfile={() => setLoginModalOpen(true)}
+          onClose={() => setTrackerModalOpen(false)}
+        />
+      )}
 
-      {/* Legal Policy Modal */}
-      <LegalPolicyModal
-        isOpen={legalModalOpen}
-        initialTab={legalTab}
-        legal={legal}
-        onClose={() => setLegalModalOpen(false)}
-      />
+      {legalModalOpen && (
+        <LegalPolicyModal
+          isOpen={legalModalOpen}
+          initialTab={legalTab}
+          legal={legal}
+          onClose={() => setLegalModalOpen(false)}
+        />
+      )}
       </div>
     </MotionConfig>
   );

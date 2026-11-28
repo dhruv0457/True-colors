@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { Bell, ArrowRight, ArrowUpRight, CheckCheck, Package } from 'lucide-react';
-import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { STORE_THEMES, type Department, type OrderRecord } from '@/lib/catalog';
 import type { OrderNotification } from './OrderAlertToast';
 import { statusStepToTimelineStatus } from './OrderStatusTimeline';
@@ -29,7 +28,6 @@ export default function OrderNotificationBell({
 }: OrderNotificationBellProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const prefersReducedMotion = useReducedMotion();
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -90,33 +88,19 @@ export default function OrderNotificationBell({
       >
         <Bell className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
 
-        <AnimatePresence>
-          {unreadCount > 0 && (
-            <motion.span
-              key={unreadCount}
-              initial={prefersReducedMotion ? false : { scale: 0.7, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={prefersReducedMotion ? undefined : { scale: 0.7, opacity: 0 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-              className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#B91C1C] border border-[#111827] text-white text-[10px] font-mono font-extrabold tabular-nums flex items-center justify-center leading-none"
-            >
-              {unreadCount > 9 ? '9+' : unreadCount}
-            </motion.span>
-          )}
-        </AnimatePresence>
+        {unreadCount > 0 && (
+          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#B91C1C] border border-[#111827] text-white text-[10px] font-mono font-extrabold tabular-nums flex items-center justify-center leading-none">
+            {unreadCount > 9 ? '9+' : unreadCount}
+          </span>
+        )}
       </button>
 
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={prefersReducedMotion ? undefined : { opacity: 0, y: 4, scale: 0.98 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            role="dialog"
-            aria-label="Order status notifications"
-            className="absolute right-0 top-[calc(100%+10px)] z-50 w-[310px] sm:w-[360px] bg-white border-2 border-[#111827] rounded-2xl shadow-[6px_6px_0px_#111827] overflow-hidden"
-          >
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Order status notifications"
+          className="fixed left-3 right-3 top-[64px] sm:absolute sm:left-auto sm:right-0 sm:top-[calc(100%+10px)] z-50 sm:w-[360px] bg-white border-2 border-[#111827] rounded-2xl shadow-[6px_6px_0px_#111827] overflow-hidden"
+        >
             {/* Header */}
             <div className="px-4 py-3 bg-[#F7F5EE] border-b-2 border-[#111827] flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs min-w-0">
@@ -270,10 +254,9 @@ export default function OrderNotificationBell({
                   View {storeName ? `${storeName} ` : ''}Orders
                 </button>
               )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

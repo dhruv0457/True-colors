@@ -1,7 +1,16 @@
 'use client';
 
-import { Fragment, useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import {
+  Fragment,
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
+  useRef,
+  useDeferredValue,
+} from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   ArrowLeft,
   Search,
@@ -19,16 +28,18 @@ import {
   Gift,
   BookOpen,
   ArrowUpRight,
+  AlertTriangle,
 } from 'lucide-react';
-import { AnimatePresence } from 'motion/react';
 import ProductCard from './ProductCard';
-import ProductDetailModal from './ProductDetailModal';
-import CartCheckoutDrawer from './CartCheckoutDrawer';
-import UserProfileModal from './UserProfileModal';
-import OrderTrackerModal from './OrderTrackerModal';
-import UnifiedLoginModal from './UnifiedLoginModal';
-import OrderAlertToast, { type OrderNotification } from './OrderAlertToast';
+import type { OrderNotification } from './OrderAlertToast';
 import OrderNotificationBell from './OrderNotificationBell';
+
+const ProductDetailModal = dynamic(() => import('./ProductDetailModal'), { ssr: false });
+const CartCheckoutDrawer = dynamic(() => import('./CartCheckoutDrawer'), { ssr: false });
+const UserProfileModal = dynamic(() => import('./UserProfileModal'), { ssr: false });
+const OrderTrackerModal = dynamic(() => import('./OrderTrackerModal'), { ssr: false });
+const UnifiedLoginModal = dynamic(() => import('./UnifiedLoginModal'), { ssr: false });
+const OrderAlertToast = dynamic(() => import('./OrderAlertToast'), { ssr: false });
 import {
   LiveSaleTicker,
   StoreBigHoardingCarousel,
@@ -36,6 +47,7 @@ import {
 } from './PromoStripAndCarousel';
 import GiftStoreHoarding from './GiftStoreHoarding';
 import {
+  DEFAULT_DESIGN_CONFIG,
   DEFAULT_LEGAL_CONFIG,
   DEFAULT_PROMO_CONFIG,
   PRODUCTS,
@@ -52,6 +64,7 @@ import {
   type PromoConfig,
   type StoreHoarding,
   type StoreLegalConfig,
+  type StorefrontDesignConfig,
 } from '@/lib/catalog';
 import {
   DEFAULT_CUSTOMER_PROFILE,
@@ -59,11 +72,12 @@ import {
   getStoreCartKey,
   getStoreOrdersKey,
   getStoreWishlistKey,
-  readCustomerProfile,
+  readCustomerProfileAsync,
   readStoreCart,
-  readStoreOrders,
+  readStoreOrdersAsync,
   readStoreWishlist,
   readStoredCatalog,
+  readStoredDesign,
   readStoredLegal,
   readStoredNotifications,
   readStoredPromo,
@@ -97,10 +111,12 @@ function makeCartItemId(productId: string, variant: string, hasCustom: boolean):
 export default function IsolatedStorePage({ storeKey }: { storeKey: Department }) {
   const theme = STORE_THEMES[storeKey];
 
-  // Shared catalog, promo & legal config
+  // Shared catalog, promo, design & legal config
   const [catalog, setCatalog] = useState<Product[]>(PRODUCTS);
   const [legalConfig, setLegalConfig] = useState<StoreLegalConfig>(DEFAULT_LEGAL_CONFIG);
   const [promoConfig, setPromoConfig] = useState<PromoConfig>(DEFAULT_PROMO_CONFIG);
+  const [designConfig, setDesignConfig] =
+    useState<StorefrontDesignConfig>(DEFAULT_DESIGN_CONFIG);
 
   // Unified single customer profile (shared across Landing + all 3 stores)
   const [customerProfile, setCustomerProfile] = useState<UnifiedCustomerProfile>(
@@ -142,35 +158,27 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
   const lastSeenNotifIdRef = useRef<string | null>(null);
   const prevOrderStatusMapRef = useRef<Record<string, 1 | 2 | 3 | 4>>({});
 
-  // Initial client hydration (strictly scoped to this storeKey for cart/orders/wishlist)
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
+  // Initial client hydration: sync fast catalog/cart/wishlist immediately via microtask, defer AES-256-GCM decryption past first paint
   useEffect(() => {
-    void Promise.resolve().then(() => {
+    let active = true;
+
+    queueMicrotask(() => {
+      if (!active) return;
       const loadedCatalog = readStoredCatalog();
       const loadedLegal = readStoredLegal();
       const loadedPromo = readStoredPromo();
-      const loadedProfile = readCustomerProfile();
+      const loadedDesign = readStoredDesign();
       const loadedCart = readStoreCart(storeKey, loadedCatalog);
-      const loadedOrders = readStoreOrders(storeKey);
       const loadedWishlist = readStoreWishlist(storeKey);
-      const allNotes = readStoredNotifications();
-      const storeOrderIds = new Set(loadedOrders.map((o) => o.orderId));
-      const storeNotes = allNotes.filter((n) => storeOrderIds.has(n.orderId));
-
-      const initialStatusMap: Record<string, 1 | 2 | 3 | 4> = {};
-      for (const ord of loadedOrders) {
-        initialStatusMap[ord.orderId] = ord.statusStep;
-      }
-      prevOrderStatusMapRef.current = initialStatusMap;
 
       setCatalog(loadedCatalog);
       setLegalConfig(loadedLegal);
       setPromoConfig(loadedPromo);
-      setCustomerProfile(loadedProfile);
+      setDesignConfig(loadedDesign);
       setCart(loadedCart);
-      setOrders(loadedOrders);
       setWishlist(loadedWishlist);
-      setNotifications(storeNotes);
-      if (storeNotes[0]) lastSeenNotifIdRef.current = storeNotes[0].id;
 
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
@@ -213,6 +221,34 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
       }
       hydratedRef.current = true;
     });
+
+    const timer = window.setTimeout(async () => {
+      const [loadedProfile, loadedOrders] = await Promise.all([
+        readCustomerProfileAsync(),
+        readStoreOrdersAsync(storeKey),
+      ]);
+      if (!active) return;
+
+      const allNotes = readStoredNotifications();
+      const storeOrderIds = new Set(loadedOrders.map((o) => o.orderId));
+      const storeNotes = allNotes.filter((n) => storeOrderIds.has(n.orderId));
+
+      const initialStatusMap: Record<string, 1 | 2 | 3 | 4> = {};
+      for (const ord of loadedOrders) {
+        initialStatusMap[ord.orderId] = ord.statusStep;
+      }
+      prevOrderStatusMapRef.current = initialStatusMap;
+
+      setCustomerProfile(loadedProfile);
+      setOrders(loadedOrders);
+      setNotifications(storeNotes);
+      if (storeNotes[0]) lastSeenNotifIdRef.current = storeNotes[0].id;
+    }, 16);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [storeKey]);
 
   // Persist isolated cart & wishlist
@@ -226,8 +262,9 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
     saveStoreWishlist(storeKey, wishlist);
   }, [wishlist, storeKey]);
 
-  // Cross-tab sync: catalog, promos, unified login, and ONLY this store's orders/notifications
+  // Cross-tab sync: catalog, promos, store design, unified login, and ONLY this store's orders/notifications
   useEffect(() => {
+    let active = true;
     const ordersKey = getStoreOrdersKey(storeKey);
     const cartKey = getStoreCartKey(storeKey);
     const wishlistKey = getStoreWishlistKey(storeKey);
@@ -239,31 +276,40 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
         setLegalConfig(readStoredLegal());
       } else if (e.key === SHARED_STORAGE_KEYS.promo) {
         setPromoConfig(readStoredPromo());
+      } else if (e.key === SHARED_STORAGE_KEYS.design) {
+        setDesignConfig(readStoredDesign());
       } else if (e.key === SHARED_STORAGE_KEYS.profile) {
-        setCustomerProfile(readCustomerProfile());
+        void readCustomerProfileAsync().then((loaded) => {
+          if (active) setCustomerProfile(loaded);
+        });
       } else if (e.key === cartKey) {
         setCart(readStoreCart(storeKey, readStoredCatalog()));
       } else if (e.key === wishlistKey) {
         setWishlist(readStoreWishlist(storeKey));
       } else if (e.key === ordersKey || e.key === SHARED_STORAGE_KEYS.notifications) {
-        const freshOrders = readStoreOrders(storeKey);
-        setOrders(freshOrders);
-        const { notifications: syncedAllNotes, nextStatusMap } =
-          syncOrderStatusChangeNotifications(freshOrders, prevOrderStatusMapRef.current);
-        prevOrderStatusMapRef.current = nextStatusMap;
-        const ids = new Set(freshOrders.map((o) => o.orderId));
-        const freshNotes = syncedAllNotes.filter((n) => ids.has(n.orderId));
-        setNotifications(freshNotes);
-        const latest = freshNotes[0];
-        if (latest && latest.id !== lastSeenNotifIdRef.current) {
-          lastSeenNotifIdRef.current = latest.id;
-          setActiveAlert(latest);
-        }
+        void readStoreOrdersAsync(storeKey).then((freshOrders) => {
+          if (!active) return;
+          setOrders(freshOrders);
+          const { notifications: syncedAllNotes, nextStatusMap } =
+            syncOrderStatusChangeNotifications(freshOrders, prevOrderStatusMapRef.current);
+          prevOrderStatusMapRef.current = nextStatusMap;
+          const ids = new Set(freshOrders.map((o) => o.orderId));
+          const freshNotes = syncedAllNotes.filter((n) => ids.has(n.orderId));
+          setNotifications(freshNotes);
+          const latest = freshNotes[0];
+          if (latest && latest.id !== lastSeenNotifIdRef.current) {
+            lastSeenNotifIdRef.current = latest.id;
+            setActiveAlert(latest);
+          }
+        });
       }
     };
 
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    return () => {
+      active = false;
+      window.removeEventListener('storage', onStorage);
+    };
   }, [storeKey]);
 
   // Products belonging strictly to this department store
@@ -293,7 +339,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
 
   // Real-time search + multi-faceted personalized filtering
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
 
     const list = storeProducts.filter((p) => {
       const badges = getProductBadges(p);
@@ -354,7 +400,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
     minRating,
     inStockOnly,
     customizableOnly,
-    searchQuery,
+    deferredSearchQuery,
     sortBy,
   ]);
 
@@ -672,23 +718,37 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
 
   return (
     <div className="min-h-screen bg-[#F7F5EE] text-[#111827] flex flex-col">
+      {/* Live Shop Closed Notice Bar */}
+      {!designConfig.shopOpen && (
+        <div
+          role="status"
+          className="bg-[#FEF3C7] text-[#78350F] border-b-2 border-[#111827] px-4 py-2.5 text-xs font-bold"
+        >
+          <div className="max-w-[1360px] mx-auto flex items-center justify-center gap-2 text-center">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-[#B45309]" aria-hidden="true" />
+            <span>{designConfig.closedNotice}</span>
+          </div>
+        </div>
+      )}
+
       {/* Live Scrolling Store Offer Bar */}
       <LiveSaleTicker
         items={promoConfig.tickerItems}
         variant={storeKey === 'printing' ? 'teal' : storeKey === 'gifts' ? 'lime' : 'dark'}
       />
 
-      {/* Dedicated Storefront Sticky Header */}
-      <header className="sticky top-0 z-40 bg-[#F7F5EE]/95 backdrop-blur-md border-b-2 border-[#111827]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-[74px] flex items-center justify-between gap-3">
+      {/* Dedicated Storefront Sticky Header (Compact 56px on mobile, <= 10% viewport height) */}
+      <header className="sticky top-0 z-40 bg-[#F7F5EE] md:bg-[#F7F5EE]/95 md:backdrop-blur-sm border-b-2 border-[#111827]">
+        <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-[70px] flex items-center justify-between gap-2 sm:gap-3">
           {/* Left: Back to True Colors Landing + Store Identity */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border-2 border-[#111827] text-xs font-bold text-[#111827] hover:bg-[#D9F238] transition-colors shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-full bg-white border-2 border-[#111827] text-xs font-bold text-[#111827] hover:bg-[#D9F238] transition-colors shrink-0"
               title="Back to True Colors Landing Page"
+              aria-label="Back to True Colors Home"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">True Colors</span>
             </Link>
 
@@ -710,7 +770,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
             </div>
           </div>
 
-          {/* Center: Real-time Store Search Bar */}
+          {/* Center: Real-time Store Search Bar (Tablet/Desktop) */}
           <div className="flex-1 max-w-md hidden md:block">
             <div className="relative">
               <Search className="w-4 h-4 text-[#4B5563] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -735,28 +795,29 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
             </div>
           </div>
 
-          {/* Right: Shared Login + This Store's Orders + This Store's Cart */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Right: Shared Login + Bell + Orders + Cart */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setLoginModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-white border-2 border-[#111827] text-xs font-bold text-[#111827] hover:bg-[#E5D4FF] transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:h-10 sm:px-3 rounded-full bg-white border-2 border-[#111827] text-xs font-bold text-[#111827] hover:bg-[#E5D4FF] transition-colors cursor-pointer"
               title={
                 customerProfile.isSignedIn
                   ? `Signed in as ${customerProfile.fullName} (shared across all True Colors stores)`
                   : 'Sign in once for all True Colors stores'
               }
+              aria-label={customerProfile.isSignedIn ? 'Account profile' : 'Sign in'}
             >
               {customerProfile.isSignedIn ? (
                 <>
-                  <UserCheck className="w-3.5 h-3.5 text-[#0F766E]" />
+                  <UserCheck className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#0F766E]" />
                   <span className="max-w-[90px] truncate hidden sm:inline">
                     {customerProfile.fullName.split(' ')[0]}
                   </span>
                 </>
               ) : (
                 <>
-                  <User className="w-3.5 h-3.5" />
+                  <User className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   <span className="hidden sm:inline">Sign In</span>
                 </>
               )}
@@ -784,13 +845,13 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
                 setProfileInitialTab('orders');
                 setProfileModalOpen(true);
               }}
-              className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-white border-2 border-[#111827] text-xs font-bold text-[#111827] hover:bg-[#D9F238] transition-colors cursor-pointer"
+              className="relative inline-flex items-center justify-center gap-1 w-9 h-9 sm:w-auto sm:h-10 sm:px-3 rounded-full bg-white border-2 border-[#111827] text-xs font-bold text-[#111827] hover:bg-[#D9F238] transition-colors cursor-pointer"
               aria-label={`View my ${theme.shortName} orders`}
             >
-              <Package className="w-3.5 h-3.5" />
+              <Package className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden lg:inline">Orders</span>
               {orders.length > 0 && (
-                <span className="font-mono text-[11px] font-extrabold text-[#172554]">
+                <span className="hidden sm:inline font-mono text-[11px] font-extrabold text-[#172554]">
                   ({orders.length})
                 </span>
               )}
@@ -802,7 +863,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
                 setCartInitialStep('cart');
                 setCartDrawerOpen(true);
               }}
-              className="tactile-btn inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider text-white cursor-pointer"
+              className="tactile-btn inline-flex items-center justify-center gap-1.5 sm:gap-2 h-9 sm:h-10 px-2.5 sm:px-4 rounded-full text-xs font-extrabold uppercase tracking-wider text-white cursor-pointer"
               style={{ backgroundColor: theme.accentHex }}
               aria-label={`Open ${theme.shortName} cart`}
             >
@@ -814,32 +875,32 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
             </button>
           </div>
         </div>
-
-        {/* Mobile Real-Time Search Bar */}
-        <div className="md:hidden px-4 pb-3">
-          <div className="relative">
-            <Search className="w-4 h-4 text-[#4B5563] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={theme.searchPlaceholder}
-              aria-label={`Search ${theme.shortName}`}
-              className="w-full pl-10 pr-9 py-2 text-sm bg-white border-2 border-[#111827] rounded-full text-[#111827] placeholder:text-[#6B7280] focus:outline-none"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-[#4B5563] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
       </header>
+
+      {/* Mobile Real-Time Search Bar (Non-sticky so header stays slim while scrolling) */}
+      <div className="md:hidden bg-[#F7F5EE] border-b-2 border-[#111827] px-3.5 py-2.5">
+        <div className="relative">
+          <Search className="w-4 h-4 text-[#4B5563] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={theme.searchPlaceholder}
+            aria-label={`Search ${theme.shortName}`}
+            className="w-full pl-10 pr-10 py-2.5 text-sm bg-white border-2 border-[#111827] rounded-full text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-[#4B5563] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
 
       {/* Store-Specific Personalized Hero Banner */}
       <section className={`${theme.heroBg} text-[#F7F5EE] border-b-2 border-[#111827]`}>
@@ -868,7 +929,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
                     </p>
                     <p className="mt-1 text-[#F1F5F9]">
                       Buying 500 vs 2,000+ sheets or notebooks? Open any item to see live
-                      tier drops up to 24% off + automatic GST invoicing.
+                      tier drops up to {designConfig.bulkOfferPercent}% off + proper GST billing.
                     </p>
                   </div>
                 </div>
@@ -936,7 +997,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="flex overflow-x-auto snap-x snap-mandatory gap-3 pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-4 sm:overflow-visible no-scrollbar">
             {recommendedProducts.map((item) => {
               const badges = getProductBadges(item);
               return (
@@ -944,7 +1005,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
                   key={`rec-${item.id}`}
                   type="button"
                   onClick={() => setDetailProduct(item)}
-                  className="text-left bg-white border-2 border-[#111827] rounded-2xl p-4 shadow-[3px_3px_0px_#111827] hover:-translate-y-0.5 transition-transform flex flex-col justify-between gap-2 cursor-pointer"
+                  className="w-[78vw] max-w-[280px] sm:w-auto sm:max-w-none shrink-0 snap-start text-left bg-white border-2 border-[#111827] rounded-2xl p-4 shadow-[3px_3px_0px_#111827] hover:-translate-y-0.5 transition-transform flex flex-col justify-between gap-2 cursor-pointer"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 text-[10px] font-mono font-bold uppercase">
@@ -987,11 +1048,11 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
       {/* Main Personalized Catalog Area */}
       <main
         id="store-catalog"
-        className="max-w-[1360px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 flex-1"
+        className="max-w-[1360px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex-1"
       >
         {/* Merchandising Tabs + Sort Toolbar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b-2 border-[#111827]/15">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4 pb-5 sm:pb-6 border-b-2 border-[#111827]/15">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
             {(
               [
                 { id: 'all', label: `All (${storeProducts.length})` },
@@ -1178,6 +1239,15 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
                 <span>Top Rated (4.7★ &amp; above)</span>
               </label>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen(false)}
+              className="lg:hidden tactile-btn w-full min-h-[42px] px-4 py-2 text-xs font-extrabold uppercase tracking-wider bg-[#172554] text-[#D9F238] rounded-full cursor-pointer"
+            >
+              Show {filteredProducts.length}{' '}
+              {filteredProducts.length === 1 ? 'Product' : 'Products'}
+            </button>
           </aside>
 
           {/* Product Grid */}
@@ -1290,117 +1360,126 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 bg-[#172554] text-[#D9F238] border-2 border-[#111827] rounded-full shadow-[4px_4px_0px_#111827] text-xs font-extrabold tracking-wide"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-24px)] text-center px-5 py-2.5 bg-[#172554] text-[#D9F238] border-2 border-[#111827] rounded-full shadow-[4px_4px_0px_#111827] text-xs font-extrabold tracking-wide"
         >
           {quickToast}
         </div>
       )}
 
-      {/* Modals & Drawers */}
-      <AnimatePresence>
-        {detailProduct && (
-          <ProductDetailModal
-            product={detailProduct}
-            returnWindowDays={legalConfig.returnWindowDays}
-            customerProfile={customerProfile}
-            onClose={() => setDetailProduct(null)}
-            onAddToCart={handleAddToCart}
-            onBuyNow={handleBuyNow}
-            onAddReview={handleAddReview}
-          />
-        )}
-      </AnimatePresence>
+      {/* Lazy-Loaded Modals & Drawers (zero bundle cost until opened) */}
+      {detailProduct && (
+        <ProductDetailModal
+          product={detailProduct}
+          returnWindowDays={legalConfig.returnWindowDays}
+          customerProfile={customerProfile}
+          onClose={() => setDetailProduct(null)}
+          onAddToCart={handleAddToCart}
+          onBuyNow={handleBuyNow}
+          onAddReview={handleAddReview}
+        />
+      )}
 
-      <CartCheckoutDrawer
-        isOpen={cartDrawerOpen}
-        initialStep={cartInitialStep}
-        storeKey={storeKey}
-        storeName={theme.shortName}
-        items={cart}
-        savedProfile={customerProfile}
-        onClose={() => setCartDrawerOpen(false)}
-        onUpdateQty={handleUpdateQty}
-        onRemoveItem={handleRemoveCartItem}
-        onPlaceOrder={handlePlaceOrder}
-        onOpenTracker={(orderId) => {
-          setCartDrawerOpen(false);
-          setTrackerOrderId(orderId);
-          setTrackerOpen(true);
-        }}
-        onOpenMyOrders={() => {
-          setCartDrawerOpen(false);
-          setProfileInitialTab('orders');
-          setProfileModalOpen(true);
-        }}
-      />
+      {cartDrawerOpen && (
+        <CartCheckoutDrawer
+          isOpen={cartDrawerOpen}
+          initialStep={cartInitialStep}
+          storeKey={storeKey}
+          storeName={theme.shortName}
+          items={cart}
+          savedProfile={customerProfile}
+          designConfig={designConfig}
+          onClose={() => setCartDrawerOpen(false)}
+          onUpdateQty={handleUpdateQty}
+          onRemoveItem={handleRemoveCartItem}
+          onPlaceOrder={handlePlaceOrder}
+          onOpenTracker={(orderId) => {
+            setCartDrawerOpen(false);
+            setTrackerOrderId(orderId);
+            setTrackerOpen(true);
+          }}
+          onOpenMyOrders={() => {
+            setCartDrawerOpen(false);
+            setProfileInitialTab('orders');
+            setProfileModalOpen(true);
+          }}
+        />
+      )}
 
-      <UserProfileModal
-        isOpen={profileModalOpen}
-        initialTab={profileInitialTab}
-        storeKey={storeKey}
-        storeName={theme.shortName}
-        orders={orders}
-        products={storeProducts}
-        wishlistIds={wishlist}
-        notifications={notifications}
-        browserAlertsEnabled={browserAlertsEnabled}
-        browserAlertsSupported={browserAlertsSupported}
-        onToggleBrowserAlerts={handleToggleBrowserAlerts}
-        onMarkNotificationsRead={handleMarkNotificationsRead}
-        onClose={() => setProfileModalOpen(false)}
-        onTrackOrder={(orderId) => {
-          setProfileModalOpen(false);
-          setTrackerOrderId(orderId ?? null);
-          setTrackerOpen(true);
-        }}
-        onReorderItems={handleReorderItems}
-        onOpenProduct={(prod) => setDetailProduct(prod)}
-        onStartShopping={() => setProfileModalOpen(false)}
-        onProfileSaved={(updated) => setCustomerProfile(updated)}
-      />
+      {profileModalOpen && (
+        <UserProfileModal
+          isOpen={profileModalOpen}
+          initialTab={profileInitialTab}
+          storeKey={storeKey}
+          storeName={theme.shortName}
+          orders={orders}
+          products={storeProducts}
+          wishlistIds={wishlist}
+          notifications={notifications}
+          browserAlertsEnabled={browserAlertsEnabled}
+          browserAlertsSupported={browserAlertsSupported}
+          onToggleBrowserAlerts={handleToggleBrowserAlerts}
+          onMarkNotificationsRead={handleMarkNotificationsRead}
+          onClose={() => setProfileModalOpen(false)}
+          onTrackOrder={(orderId) => {
+            setProfileModalOpen(false);
+            setTrackerOrderId(orderId ?? null);
+            setTrackerOpen(true);
+          }}
+          onReorderItems={handleReorderItems}
+          onOpenProduct={(prod) => setDetailProduct(prod)}
+          onStartShopping={() => setProfileModalOpen(false)}
+          onProfileSaved={(updated) => setCustomerProfile(updated)}
+        />
+      )}
 
-      <OrderTrackerModal
-        isOpen={trackerOpen}
-        orders={orders}
-        initialOrderId={trackerOrderId}
-        profile={customerProfile}
-        defaultDepartment={storeKey}
-        onOpenProfile={() => setLoginModalOpen(true)}
-        onClose={() => setTrackerOpen(false)}
-      />
+      {trackerOpen && (
+        <OrderTrackerModal
+          isOpen={trackerOpen}
+          orders={orders}
+          initialOrderId={trackerOrderId}
+          profile={customerProfile}
+          defaultDepartment={storeKey}
+          onOpenProfile={() => setLoginModalOpen(true)}
+          onClose={() => setTrackerOpen(false)}
+        />
+      )}
 
-      <UnifiedLoginModal
-        isOpen={loginModalOpen}
-        profile={customerProfile}
-        onSaveProfile={(next) => {
-          setCustomerProfile(next);
-          saveCustomerProfile(next);
-          showToast(`Signed in as ${next.fullName} across all 3 stores`);
-        }}
-        onSignOut={() => {
-          const cleared: UnifiedCustomerProfile = {
-            ...DEFAULT_CUSTOMER_PROFILE,
-            isSignedIn: false,
-          };
-          setCustomerProfile(cleared);
-          saveCustomerProfile(cleared);
-          showToast('Signed out of True Colors');
-        }}
-        onOpenOrderTracker={() => {
-          setTrackerOrderId(null);
-          setTrackerOpen(true);
-        }}
-        onClose={() => setLoginModalOpen(false)}
-      />
+      {loginModalOpen && (
+        <UnifiedLoginModal
+          isOpen={loginModalOpen}
+          profile={customerProfile}
+          onSaveProfile={(next) => {
+            setCustomerProfile(next);
+            saveCustomerProfile(next);
+            showToast(`Signed in as ${next.fullName} across all 3 stores`);
+          }}
+          onSignOut={() => {
+            const cleared: UnifiedCustomerProfile = {
+              ...DEFAULT_CUSTOMER_PROFILE,
+              isSignedIn: false,
+            };
+            setCustomerProfile(cleared);
+            saveCustomerProfile(cleared);
+            showToast('Signed out of True Colors');
+          }}
+          onOpenOrderTracker={() => {
+            setTrackerOrderId(null);
+            setTrackerOpen(true);
+          }}
+          onClose={() => setLoginModalOpen(false)}
+        />
+      )}
 
-      <OrderAlertToast
-        alert={activeAlert}
-        onDismiss={() => setActiveAlert(null)}
-        onTrackOrder={(orderId, notificationId) => {
-          setActiveAlert(null);
-          handleSelectBellNotification(orderId, notificationId);
-        }}
-      />
+      {activeAlert && (
+        <OrderAlertToast
+          alert={activeAlert}
+          onDismiss={() => setActiveAlert(null)}
+          onTrackOrder={(orderId, notificationId) => {
+            setActiveAlert(null);
+            handleSelectBellNotification(orderId, notificationId);
+          }}
+        />
+      )}
     </div>
   );
 }

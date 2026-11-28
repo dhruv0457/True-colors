@@ -36,6 +36,8 @@ export default function SafeProductImage({
       <img
         src={src}
         alt={alt}
+        loading={priority ? 'eager' : 'lazy'}
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setHasError(true)}
         className={`absolute inset-0 w-full h-full ${className}`}
@@ -48,8 +50,11 @@ export default function SafeProductImage({
       src={src}
       alt={alt}
       fill
+      quality={75}
       sizes={sizes}
       priority={priority}
+      loading={priority ? 'eager' : 'lazy'}
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={() => setHasError(true)}
       className={className}

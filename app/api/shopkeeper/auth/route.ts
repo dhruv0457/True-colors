@@ -14,6 +14,14 @@ import {
   verifySameOrigin,
 } from '@/lib/security';
 
+export const dynamic = 'force-dynamic';
+
+const NO_STORE_HEADERS = {
+  'Cache-Control': 'no-store, max-age=0',
+};
+
+const MAX_AUTH_BODY_BYTES = 4096;
+
 function extractBearerToken(req: NextRequest): string | null {
   const auth = req.headers.get('authorization');
   if (!auth || !auth.startsWith('Bearer ')) return null;
@@ -28,7 +36,10 @@ export async function GET(req: NextRequest) {
       { error: 'Too many requests. Please wait a moment and try again.' },
       {
         status: 429,
-        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
+        headers: {
+          ...NO_STORE_HEADERS,
+          'Retry-After': String(limit.retryAfterSeconds),
+        },
       }
     );
   }
@@ -46,7 +57,7 @@ export async function GET(req: NextRequest) {
     },
     {
       headers: {
-        'Cache-Control': 'no-store, max-age=0',
+        ...NO_STORE_HEADERS,
         'X-CSRF-Token': csrfToken,
       },
     }
@@ -58,7 +69,7 @@ export async function POST(req: NextRequest) {
   if (!verifySameOrigin(req)) {
     return NextResponse.json(
       { error: 'Cross-origin request rejected.' },
-      { status: 403 }
+      { status: 403, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -67,11 +78,27 @@ export async function POST(req: NextRequest) {
   if (!verifyCsrfToken(csrfHeader)) {
     return NextResponse.json(
       { error: 'Security verification expired. Please refresh the portal and try again.' },
-      { status: 403 }
+      { status: 403, headers: NO_STORE_HEADERS }
     );
   }
 
-  // 3. Sliding-window rate limit against brute-force attempts (10 attempts / 5 min per client)
+  // 3. Content-Type & payload size guard
+  const contentType = req.headers.get('content-type')?.toLowerCase() ?? '';
+  if (!contentType.includes('application/json')) {
+    return NextResponse.json(
+      { error: 'Expected application/json request body.' },
+      { status: 415, headers: NO_STORE_HEADERS }
+    );
+  }
+  const contentLength = Number(req.headers.get('content-length') ?? '0');
+  if (Number.isFinite(contentLength) && contentLength > MAX_AUTH_BODY_BYTES) {
+    return NextResponse.json(
+      { error: 'Request payload is too large.' },
+      { status: 413, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  // 4. Sliding-window rate limit against brute-force attempts (10 attempts / 5 min per client)
   const ip = getClientIdentifier(req);
   const limit = checkRateLimit(`shopkeeper-post:${ip}`, 10, 5 * 60_000);
   if (!limit.allowed) {
@@ -82,8 +109,8 @@ export async function POST(req: NextRequest) {
       {
         status: 429,
         headers: {
+          ...NO_STORE_HEADERS,
           'Retry-After': String(limit.retryAfterSeconds),
-          'Cache-Control': 'no-store, max-age=0',
         },
       }
     );
@@ -101,27 +128,27 @@ export async function POST(req: NextRequest) {
       if (getAuthMode() !== 'setup') {
         return NextResponse.json(
           { error: 'Shopkeeper passcode is already configured.' },
-          { status: 409 }
+          { status: 409, headers: NO_STORE_HEADERS }
         );
       }
       if (passcode.length < 6 || passcode.length > 64) {
         return NextResponse.json(
           { error: 'Please choose a passcode between 6 and 64 characters.' },
-          { status: 400 }
+          { status: 400, headers: NO_STORE_HEADERS }
         );
       }
       const claimed = claimInitialPasscode(passcode);
       if (!claimed) {
         return NextResponse.json(
           { error: 'Setup is already locked.' },
-          { status: 409 }
+          { status: 409, headers: NO_STORE_HEADERS }
         );
       }
       const token = issueSessionToken();
       const nextCsrf = issueCsrfToken();
       return NextResponse.json(
         { authenticated: true, mode: 'claimed', token, csrfToken: nextCsrf },
-        { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+        { headers: NO_STORE_HEADERS }
       );
     }
 
@@ -129,7 +156,7 @@ export async function POST(req: NextRequest) {
       if (getAuthMode() === 'setup') {
         return NextResponse.json(
           { error: 'Please complete first-time shopkeeper passcode setup first.' },
-          { status: 400 }
+          { status: 400, headers: NO_STORE_HEADERS }
         );
       }
       if (!passcode || !verifyPasscode(passcode)) {
@@ -138,8 +165,8 @@ export async function POST(req: NextRequest) {
           {
             status: 401,
             headers: {
+              ...NO_STORE_HEADERS,
               'X-RateLimit-Remaining': String(limit.remaining),
-              'Cache-Control': 'no-store, max-age=0',
             },
           }
         );
@@ -148,12 +175,18 @@ export async function POST(req: NextRequest) {
       const nextCsrf = issueCsrfToken();
       return NextResponse.json(
         { authenticated: true, mode: getAuthMode(), token, csrfToken: nextCsrf },
-        { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+        { headers: NO_STORE_HEADERS }
       );
     }
 
-    return NextResponse.json({ error: 'Invalid auth action.' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Invalid auth action.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
   } catch {
-    return NextResponse.json({ error: 'Invalid request payload.' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Invalid request payload.' },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
   }
 }

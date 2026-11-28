@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import {
   Heart,
   Star,
@@ -11,7 +12,6 @@ import {
   Gift,
   TrendingUp,
 } from 'lucide-react';
-import { motion } from 'motion/react';
 import SafeProductImage from './SafeProductImage';
 import {
   formatINR,
@@ -69,7 +69,7 @@ const THEME_ACCENTS: Record<
   },
 };
 
-export default function ProductCard({
+function ProductCard({
   product,
   storeTheme,
   isWishlisted,
@@ -121,22 +121,21 @@ export default function ProductCard({
             className={`object-cover transition-transform duration-300 ${
               available ? 'group-hover:scale-[1.04]' : 'grayscale-[40%]'
             }`}
-            sizes="(max-width: 768px) 100vw, (max-width: 1280px) 50vw, 33vw"
+            sizes="(max-width: 640px) 92vw, (max-width: 1280px) 46vw, 28vw"
           />
         </button>
 
         {/* Primary Merchandising Ribbon (top-left) */}
         {primaryRibbon && (
           <span
-            className={`absolute top-3 left-3 px-2.5 py-1 rounded-md border-2 border-[#111827] text-[10px] font-extrabold uppercase tracking-wider shadow-[2px_2px_0px_#111827] pointer-events-none ${primaryRibbon.style}`}
+            className={`absolute top-2.5 left-2.5 sm:top-3 sm:left-3 px-2.5 py-1 rounded-md border-2 border-[#111827] text-[10px] font-extrabold uppercase tracking-wider shadow-[2px_2px_0px_#111827] pointer-events-none ${primaryRibbon.style}`}
           >
             {primaryRibbon.label}
           </span>
         )}
 
         {/* Add to Wishlist Heart Button */}
-        <motion.button
-          whileTap={{ scale: 0.84 }}
+        <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
@@ -148,7 +147,7 @@ export default function ProductCard({
               ? `Remove ${product.name} from wishlist`
               : `Add ${product.name} to wishlist`
           }
-          className={`absolute top-3 right-3 w-9 h-9 rounded-full border-2 border-[#111827] flex items-center justify-center transition-colors cursor-pointer shadow-[2px_2px_0px_#111827] ${
+          className={`absolute top-2.5 right-2.5 sm:top-3 sm:right-3 w-10 h-10 rounded-full border-2 border-[#111827] flex items-center justify-center transition-transform active:scale-90 cursor-pointer shadow-[2px_2px_0px_#111827] ${
             isWishlisted
               ? 'bg-[#F5C6D6] text-[#B91C1C]'
               : 'bg-[#F7F5EE] hover:bg-[#F5C6D6] text-[#111827]'
@@ -159,11 +158,11 @@ export default function ProductCard({
               isWishlisted ? 'fill-[#B91C1C] text-[#B91C1C]' : 'text-[#111827]'
             }`}
           />
-        </motion.button>
+        </button>
       </div>
 
       {/* Product Metadata & Actions */}
-      <div className="flex flex-col flex-1 justify-between p-5">
+      <div className="flex flex-col flex-1 justify-between p-4 sm:p-5">
         <div>
           {/* Availability + Subcategory Metadata */}
           <div className="flex items-center justify-between gap-2 text-xs">
@@ -293,7 +292,7 @@ export default function ProductCard({
             <button
               type="button"
               disabled
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-[#6B7280] bg-[#F7F5EE] border-2 border-[#111827]/25 rounded-full cursor-not-allowed whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-[#6B7280] bg-[#F7F5EE] border-2 border-[#111827]/25 rounded-full cursor-not-allowed whitespace-nowrap shrink-0"
             >
               <span>Sold Out</span>
             </button>
@@ -301,7 +300,7 @@ export default function ProductCard({
             <button
               type="button"
               onClick={() => onOpenDetail(product)}
-              className={`tactile-btn inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-full whitespace-nowrap shrink-0 cursor-pointer ${accent.ctaPrimary}`}
+              className={`tactile-btn inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-full whitespace-nowrap shrink-0 cursor-pointer ${accent.ctaPrimary}`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span>Customize</span>
@@ -311,7 +310,7 @@ export default function ProductCard({
               <button
                 type="button"
                 onClick={() => onQuickAdd(product)}
-                className={`tactile-btn inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-full whitespace-nowrap shrink-0 cursor-pointer ${accent.ctaAdd}`}
+                className={`tactile-btn inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-full whitespace-nowrap shrink-0 cursor-pointer ${accent.ctaAdd}`}
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>Add</span>
@@ -320,7 +319,7 @@ export default function ProductCard({
                 type="button"
                 onClick={() => onOpenDetail(product)}
                 aria-label={`View ${product.name}`}
-                className="tactile-btn w-9 h-9 rounded-full bg-white hover:bg-[#E5D4FF] text-[#111827] flex items-center justify-center cursor-pointer"
+                className="tactile-btn w-10 h-10 rounded-full bg-white hover:bg-[#E5D4FF] text-[#111827] flex items-center justify-center cursor-pointer"
               >
                 <ArrowUpRight className="w-4 h-4 stroke-[2.25]" />
               </button>
@@ -331,3 +330,5 @@ export default function ProductCard({
     </article>
   );
 }
+
+export default memo(ProductCard);

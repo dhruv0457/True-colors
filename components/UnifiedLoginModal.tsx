@@ -74,7 +74,7 @@ function UnifiedLoginContent({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/70 backdrop-blur-xs p-3 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/75 p-2.5 sm:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="unified-login-title"
@@ -84,19 +84,19 @@ function UnifiedLoginContent({
         initial={{ opacity: 0, y: 14, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 10, scale: 0.98 }}
-        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[560px] bg-[#F7F5EE] border-2 border-[#111827] rounded-2xl shadow-[8px_8px_0px_#111827] overflow-hidden"
+        className="w-full max-w-[560px] max-h-[94dvh] flex flex-col bg-[#F7F5EE] border-2 border-[#111827] rounded-2xl shadow-[8px_8px_0px_#111827] overflow-hidden"
       >
         {/* Header */}
-        <div className="px-6 py-5 bg-[#172554] text-[#F7F5EE] border-b-2 border-[#111827] flex items-center justify-between gap-4">
-          <div>
-            <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#D9F238]">
+        <div className="px-4 sm:px-6 py-4 sm:py-5 bg-[#172554] text-[#F7F5EE] border-b-2 border-[#111827] flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#D9F238] truncate">
               True Colors · One Login for All 3 Stores
             </p>
             <h2
               id="unified-login-title"
-              className="font-display text-xl sm:text-2xl font-extrabold mt-0.5"
+              className="font-display text-lg sm:text-2xl font-extrabold mt-0.5 truncate"
             >
               {profile.isSignedIn ? 'Your Unified True Colors Account' : 'Sign In Once, Shop Anywhere'}
             </h2>
@@ -105,14 +105,14 @@ function UnifiedLoginContent({
             type="button"
             onClick={onClose}
             aria-label="Close sign in modal"
-            className="w-9 h-9 rounded-full border-2 border-[#111827] bg-[#F7F5EE] text-[#111827] hover:bg-[#D9F238] flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-full border-2 border-[#111827] bg-[#F7F5EE] text-[#111827] hover:bg-[#D9F238] flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Info Banner + Direct Order Tracker Integration */}
-        <div className="px-6 py-3 bg-[#E5D4FF] border-b-2 border-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-[#111827]">
+        <div className="px-4 sm:px-6 py-3 bg-[#E5D4FF] border-b-2 border-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-[#111827] shrink-0">
           <div className="flex items-start gap-2.5">
             <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#172554]" />
             <p className="leading-relaxed">
@@ -134,7 +134,7 @@ function UnifiedLoginContent({
           )}
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label
@@ -281,7 +281,9 @@ function UnifiedLoginContent({
                 <span>Sign Out</span>
               </button>
             ) : (
-              <span className="text-xs text-[#475569]">Instant local sign-in · Zero OTP delay</span>
+              <span className="text-xs text-[#475569]">
+                Saved details encrypted on your device (AES-256-GCM)
+              </span>
             )}
 
             <button

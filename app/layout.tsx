@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import {
   Bricolage_Grotesque,
   Plus_Jakarta_Sans,
@@ -27,14 +27,40 @@ const ibmPlexMono = IBM_Plex_Mono({
   display: 'swap',
 });
 
+function resolveMetadataBase(): URL | undefined {
+  const raw = process.env.APP_URL?.trim();
+  if (!raw || raw === 'MY_APP_URL') return undefined;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: '#172554',
+};
+
 export const metadata: Metadata = {
+  metadataBase: resolveMetadataBase(),
   title: 'True Colors — Color, Craft and Print from Gwalior',
   description:
     'True Colors Gwalior brings three dedicated stores under one login: Stationery & Bulk Paper, Custom Print Studio with live preview, and Curated & Custom Gifts across India.',
+  alternates: {
+    canonical: '/',
+  },
   openGraph: {
     title: 'True Colors — Color, Craft and Print from Gwalior',
     description:
       'True Colors Gwalior brings three dedicated stores under one login: Stationery & Bulk Paper, Custom Print Studio with live preview, and Curated & Custom Gifts across India.',
+    siteName: 'True Colors',
+    locale: 'en_IN',
     type: 'website',
   },
   twitter: {

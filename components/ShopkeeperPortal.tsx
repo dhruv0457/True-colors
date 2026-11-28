@@ -27,10 +27,19 @@ import {
   EyeOff,
   Sparkles,
   Camera,
+  Palette,
+  QrCode,
+  Power,
+  CheckCircle2,
+  XCircle,
+  Copy,
+  Image as ImageIcon,
+  X,
 } from 'lucide-react';
 import SafeProductImage from './SafeProductImage';
 import type { OrderNotification } from './OrderAlertToast';
 import {
+  DEFAULT_DESIGN_CONFIG,
   DEFAULT_LEGAL_CONFIG,
   DEFAULT_PROMO_CONFIG,
   IMAGE_PRESETS,
@@ -48,6 +57,7 @@ import {
   type HoardingFilterTarget,
   type HoardingPlacement,
   type ImagePresetKey,
+  type OrderPaymentStatus,
   type OrderRecord,
   type PrintSurface,
   type Product,
@@ -55,19 +65,24 @@ import {
   type PromoConfig,
   type StoreHoarding,
   type StoreLegalConfig,
+  type StorefrontDesignConfig,
 } from '@/lib/catalog';
 import {
   SHARED_STORAGE_KEYS,
   compressImageFile,
   getStoreOrdersKey,
   readAllStoresOrders,
+  readAllStoresOrdersAsync,
   readStoredCatalog,
+  readStoredDesign,
   readStoredLegal,
   readStoredNotifications,
   readStoredPromo,
   saveStoredCatalog,
+  saveStoredDesign,
   saveStoredNotifications,
   saveStoredPromo,
+  updateOrderPaymentStatusAcrossStores,
   updateOrderStatusAcrossStores,
 } from '@/lib/store-client';
 
@@ -114,10 +129,12 @@ export default function ShopkeeperPortal() {
   const [products, setProducts] = useState<Product[]>(PRODUCTS);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [promoDraft, setPromoDraft] = useState<PromoConfig>(DEFAULT_PROMO_CONFIG);
+  const [designDraft, setDesignDraft] =
+    useState<StorefrontDesignConfig>(DEFAULT_DESIGN_CONFIG);
   const [legalDraft, setLegalDraft] = useState<StoreLegalConfig>(DEFAULT_LEGAL_CONFIG);
 
   const [activeTab, setActiveTab] = useState<
-    'inventory' | 'add' | 'promos' | 'orders' | 'reviews' | 'legal'
+    'inventory' | 'designer' | 'add' | 'promos' | 'orders' | 'reviews' | 'legal'
   >('inventory');
 
   // Inventory filters & inline slab editor state
@@ -128,8 +145,10 @@ export default function ShopkeeperPortal() {
   );
   const [expandedSlabProductId, setExpandedSlabProductId] = useState<string | null>(null);
 
-  // Orders filter
+  // Orders filter & UPI payment receipt lightbox
   const [orderStoreFilter, setOrderStoreFilter] = useState<'all' | Department>('all');
+  const [copiedUtr, setCopiedUtr] = useState<string | null>(null);
+  const [previewProofImage, setPreviewProofImage] = useState<string | null>(null);
 
   // Reviews filter
   const [reviewFilter, setReviewFilter] = useState<'all' | 'with-photos' | 'hidden'>('all');
@@ -215,17 +234,20 @@ export default function ShopkeeperPortal() {
     };
   }, []);
 
-  // Load inventory, all-store orders, promos & legal config once authenticated
+  // Load inventory, AES-256-GCM decrypted orders, promos, store designer & legal config once authenticated
   useEffect(() => {
     if (!authToken) return;
     let active = true;
-    void Promise.resolve().then(() => {
+    const hydrate = async () => {
+      const loadedOrders = await readAllStoresOrdersAsync();
       if (!active) return;
       setProducts(readStoredCatalog());
-      setOrders(readAllStoresOrders());
+      setOrders(loadedOrders);
       setPromoDraft(readStoredPromo());
+      setDesignDraft(readStoredDesign());
       setLegalDraft(readStoredLegal());
-    });
+    };
+    void hydrate();
 
     const watchedOrderKeys = new Set([
       getStoreOrdersKey('stationery'),
@@ -236,11 +258,15 @@ export default function ShopkeeperPortal() {
 
     const handleStorage = (e: StorageEvent) => {
       if (e.key && watchedOrderKeys.has(e.key)) {
-        setOrders(readAllStoresOrders());
+        void readAllStoresOrdersAsync().then((fresh) => {
+          if (active) setOrders(fresh);
+        });
       } else if (e.key === SHARED_STORAGE_KEYS.catalog) {
         setProducts(readStoredCatalog());
       } else if (e.key === SHARED_STORAGE_KEYS.promo) {
         setPromoDraft(readStoredPromo());
+      } else if (e.key === SHARED_STORAGE_KEYS.design) {
+        setDesignDraft(readStoredDesign());
       } else if (e.key === SHARED_STORAGE_KEYS.legal) {
         setLegalDraft(readStoredLegal());
       }
@@ -523,6 +549,102 @@ export default function ShopkeeperPortal() {
     notify(`Order #${order.orderId} → ${stageMeta.shortLabel}`);
   };
 
+  const handleVerifyUpiPayment = (
+    order: OrderRecord,
+    decision: Extract<OrderPaymentStatus, 'verified' | 'rejected'>
+  ) => {
+    const approved = decision === 'verified';
+    const nextStep: 1 | 2 | 3 | 4 = approved
+      ? (Math.max(order.statusStep, 2) as 1 | 2 | 3 | 4)
+      : order.statusStep;
+    const nextLabel = approved
+      ? 'UPI Payment Approved — Preparing Your Order'
+      : 'UPI Payment Not Matched — Please Contact True Colors';
+
+    updateOrderPaymentStatusAcrossStores(order.orderId, order.storeKey, decision, {
+      nextStep,
+      nextStatusLabel: nextLabel,
+    });
+    setOrders(readAllStoresOrders());
+
+    const notif: OrderNotification = {
+      id: createNotificationId(),
+      orderId: order.orderId,
+      customerName: order.customer.fullName,
+      previousStatusStep: order.statusStep,
+      statusStep: nextStep,
+      statusLabel: nextLabel,
+      storeKey: order.storeKey,
+      updatedAt: new Date().toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      read: false,
+    };
+    const existingNotes = readStoredNotifications();
+    saveStoredNotifications([notif, ...existingNotes].slice(0, 40));
+    notify(
+      approved
+        ? `Payment approved for #${order.orderId} (customer notified)`
+        : `Payment flagged for #${order.orderId} (customer notified)`
+    );
+  };
+
+  const handleCopyUtr = (utr: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(utr);
+      setCopiedUtr(utr);
+      setTimeout(() => setCopiedUtr((prev) => (prev === utr ? null : prev)), 1800);
+    }
+  };
+
+  const handleSaveDesign = (nextDesign: StorefrontDesignConfig, message?: string) => {
+    setDesignDraft(nextDesign);
+    saveStoredDesign(nextDesign);
+    if (message) notify(message);
+  };
+
+  const handleUploadStaticQr = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, 700, 0.85);
+      handleSaveDesign(
+        {
+          ...designDraft,
+          upi: {
+            ...designDraft.upi,
+            staticQrDataUrl: compressed,
+          },
+        },
+        'Static shop UPI QR uploaded & saved'
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not upload QR image');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleUploadBannerImage = async (
+    bannerId: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, 900, 0.8);
+      const nextBanners = promoDraft.banners.map((b) =>
+        b.id === bannerId ? { ...b, imageDataUrl: compressed } : b
+      );
+      handleSavePromo({ ...promoDraft, banners: nextBanners }, 'Banner image uploaded');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not upload banner image');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const handleExportGstOrdersCsv = () => {
     const filtered =
       orderStoreFilter === 'all'
@@ -538,6 +660,8 @@ export default function ShopkeeperPortal() {
       'City',
       'PIN Code',
       'Payment Method',
+      'Payment Status',
+      'UPI UTR',
       'Taxable Value (INR)',
       'GST 12% (INR)',
       'Total (INR)',
@@ -554,6 +678,14 @@ export default function ShopkeeperPortal() {
       const itemsText = ord.items
         .map((it) => `${it.quantity}x ${it.name} (${it.variant})`)
         .join(' | ');
+      const payStatus =
+        ord.paymentMethod === 'cod'
+          ? 'COD Due'
+          : ord.paymentStatus === 'verified'
+            ? 'Verified Paid'
+            : ord.paymentStatus === 'rejected'
+              ? 'Flagged / Unpaid'
+              : 'Pending Verification';
       return [
         ord.orderId,
         ord.placedAt,
@@ -562,7 +694,9 @@ export default function ShopkeeperPortal() {
         ord.customer.phone,
         ord.customer.city,
         ord.customer.pinCode,
-        ord.paymentMethod === 'cod' ? 'COD' : 'UPI/Card',
+        ord.paymentMethod === 'cod' ? 'COD' : 'Direct UPI',
+        payStatus,
+        ord.upiUtr ?? '',
         taxable,
         gst,
         ord.total,
@@ -822,38 +956,52 @@ export default function ShopkeeperPortal() {
   const totalRevenue = orders.reduce((s, o) => s + o.total, 0);
   const outOfStockCount = products.filter((p) => !isProductAvailable(p)).length;
   const photoReviewCount = allReviews.filter((r) => r.photos && r.photos.length > 0).length;
+  const pendingUpiCount = orders.filter(
+    (o) => o.paymentMethod !== 'cod' && o.paymentStatus === 'pending_verification'
+  ).length;
 
   return (
     <div className="min-h-screen bg-[#F7F5EE] text-[#111827]">
       {/* Backoffice Header */}
       <header className="sticky top-0 z-40 bg-[#172554] text-[#F7F5EE] border-b-2 border-[#111827]">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-9 h-9 rounded-lg bg-[#D9F238] text-[#111827] border-2 border-[#111827] flex items-center justify-center font-display font-extrabold shrink-0">
+        <div className="max-w-[1380px] mx-auto px-3.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#D9F238] text-[#111827] border-2 border-[#111827] flex items-center justify-center font-display text-sm sm:text-base font-extrabold shrink-0">
               TC
             </span>
             <div className="min-w-0">
-              <p className="font-display text-base sm:text-lg font-extrabold truncate">
-                True Colors · Shopkeeper Command Centre
+              <p className="font-display text-sm sm:text-lg font-extrabold truncate">
+                True Colors · Shopkeeper
               </p>
-              <p className="text-[11px] font-mono text-[#CBD5E1] hidden sm:block">
-                Gwalior MP · Live Multi-Store Inventory, Promos, Reviews &amp; GST Exports
+              <p className="text-[11px] font-mono text-[#CBD5E1] hidden sm:block truncate">
+                Gwalior MP · Store Designer, Direct UPI Approval, Inventory &amp; GST Exports
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <span
+              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border ${
+                designDraft.shopOpen
+                  ? 'bg-[#DCFCE7] text-[#166534] border-[#166534]'
+                  : 'bg-[#FEF3C7] text-[#92400E] border-[#B45309]'
+              }`}
+            >
+              <Power className="w-3 h-3" />
+              <span>{designDraft.shopOpen ? 'Shop Open' : 'Shop Closed'}</span>
+            </span>
             <Link
               href="/"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/10 hover:bg-[#D9F238] hover:text-[#111827] border border-white/25 text-xs font-bold transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full bg-white/10 hover:bg-[#D9F238] hover:text-[#111827] border border-white/25 text-xs font-bold transition-colors whitespace-nowrap"
             >
-              <span>View Site</span>
+              <span>Site</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </Link>
             <button
               type="button"
               onClick={() => setAuthToken(null)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-bold cursor-pointer"
+              aria-label="Lock Shopkeeper Portal"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Lock</span>
@@ -864,42 +1012,47 @@ export default function ShopkeeperPortal() {
 
       {/* Summary KPI Strip */}
       <div className="bg-white border-b-2 border-[#111827]">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-4 grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-3.5 rounded-xl bg-[#F7F5EE] border-2 border-[#111827]">
-            <p className="text-[11px] font-mono font-bold uppercase text-[#4B5563]">
+        <div className="max-w-[1380px] mx-auto px-3.5 sm:px-6 lg:px-8 py-3.5 sm:py-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+          <div className="p-3 sm:p-3.5 rounded-xl bg-[#F7F5EE] border-2 border-[#111827] min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-mono font-bold uppercase text-[#4B5563] truncate">
               Catalog Products
             </p>
-            <p className="font-display text-2xl font-extrabold text-[#111827] mt-0.5 tabular-nums">
+            <p className="font-display text-xl sm:text-2xl font-extrabold text-[#111827] mt-0.5 tabular-nums">
               {products.length}{' '}
-              <span className="text-xs font-sans font-bold text-[#B91C1C]">
+              <span className="text-[11px] sm:text-xs font-sans font-bold text-[#B91C1C]">
                 ({outOfStockCount} OOS)
               </span>
             </p>
           </div>
-          <div className="p-3.5 rounded-xl bg-[#F7F5EE] border-2 border-[#111827]">
-            <p className="text-[11px] font-mono font-bold uppercase text-[#4B5563]">
-              All-Store Orders
+          <div className="p-3 sm:p-3.5 rounded-xl bg-[#F7F5EE] border-2 border-[#111827] min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-mono font-bold uppercase text-[#4B5563] truncate">
+              Orders &amp; UPI Queue
             </p>
-            <p className="font-display text-2xl font-extrabold text-[#172554] mt-0.5 tabular-nums">
-              {orders.length}
+            <p className="font-display text-xl sm:text-2xl font-extrabold text-[#172554] mt-0.5 tabular-nums">
+              {orders.length}{' '}
+              {pendingUpiCount > 0 && (
+                <span className="text-[11px] sm:text-xs font-sans font-bold text-[#B45309]">
+                  ({pendingUpiCount} UPI)
+                </span>
+              )}
             </p>
           </div>
-          <div className="p-3.5 rounded-xl bg-[#F7F5EE] border-2 border-[#111827]">
-            <p className="text-[11px] font-mono font-bold uppercase text-[#4B5563]">
+          <div className="p-3 sm:p-3.5 rounded-xl bg-[#F7F5EE] border-2 border-[#111827] min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-mono font-bold uppercase text-[#4B5563] truncate">
               Total Order Value
             </p>
-            <p className="font-display text-2xl font-extrabold text-[#0F766E] mt-0.5 font-mono tabular-nums">
+            <p className="font-display text-xl sm:text-2xl font-extrabold text-[#0F766E] mt-0.5 font-mono tabular-nums truncate">
               {formatINR(totalRevenue)}
             </p>
           </div>
-          <div className="p-3.5 rounded-xl bg-[#F7F5EE] border-2 border-[#111827]">
-            <p className="text-[11px] font-mono font-bold uppercase text-[#4B5563]">
+          <div className="p-3 sm:p-3.5 rounded-xl bg-[#F7F5EE] border-2 border-[#111827] min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-mono font-bold uppercase text-[#4B5563] truncate">
               Customer Reviews
             </p>
-            <p className="font-display text-2xl font-extrabold text-[#701A75] mt-0.5 tabular-nums">
+            <p className="font-display text-xl sm:text-2xl font-extrabold text-[#701A75] mt-0.5 tabular-nums">
               {allReviews.length}{' '}
-              <span className="text-xs font-sans font-bold text-[#0F766E]">
-                ({photoReviewCount} w/ photos)
+              <span className="text-[11px] sm:text-xs font-sans font-bold text-[#0F766E]">
+                ({photoReviewCount} photos)
               </span>
             </p>
           </div>
@@ -907,14 +1060,22 @@ export default function ShopkeeperPortal() {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-        <div className="flex items-center gap-2 overflow-x-auto pb-2">
+      <div className="max-w-[1380px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-5 sm:pt-6">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2">
           {(
             [
+              { id: 'designer', label: 'Store Designer & UPI', icon: Palette },
               { id: 'inventory', label: 'Inventory & Bulk Slabs', icon: Package },
               { id: 'add', label: 'Add New Product', icon: Plus },
-              { id: 'promos', label: 'Hoardings & Banners', icon: Megaphone },
-              { id: 'orders', label: `Orders & GST CSV (${orders.length})`, icon: ClipboardList },
+              { id: 'promos', label: 'Banners & Hoardings', icon: Megaphone },
+              {
+                id: 'orders',
+                label:
+                  pendingUpiCount > 0
+                    ? `Orders & UPI (${orders.length} · ${pendingUpiCount} new)`
+                    : `Orders & UPI (${orders.length})`,
+                icon: ClipboardList,
+              },
               { id: 'reviews', label: `Photo Reviews (${allReviews.length})`, icon: MessageSquare },
               { id: 'legal', label: 'Gwalior GST & Legal', icon: Scale },
             ] as const
@@ -942,6 +1103,549 @@ export default function ShopkeeperPortal() {
 
       {/* Main Content Area */}
       <main className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-16">
+        {/* ============================================================
+            TAB 0: STORE DESIGNER & ZERO-FEE DIRECT UPI CONTROLS
+           ============================================================ */}
+        {activeTab === 'designer' && (
+          <div className="space-y-6 max-w-5xl">
+            {/* Top Bar */}
+            <div className="bg-white border-2 border-[#111827] rounded-2xl shadow-[5px_5px_0px_#111827] p-5 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="font-display text-2xl font-extrabold text-[#111827]">
+                  Store Designer &amp; Direct UPI Controls
+                </h2>
+                <p className="text-xs text-[#4B5563] mt-0.5">
+                  Safely customize headings, buttons, offer percentages, delivery days, shop
+                  open/closed status, and zero-fee UPI QR — updates live immediately.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSaveDesign(
+                      DEFAULT_DESIGN_CONFIG,
+                      'Reset Store Designer & UPI settings to defaults'
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#4B5563] hover:text-[#111827] border border-[#CBD5E1] rounded-full cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Defaults</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSaveDesign(designDraft, 'Store Designer & UPI settings saved live!')
+                  }
+                  className="tactile-btn inline-flex items-center gap-1.5 px-5 py-2 text-xs font-extrabold uppercase tracking-wider bg-[#172554] hover:bg-[#0F766E] text-[#D9F238] rounded-full cursor-pointer whitespace-nowrap"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Save Changes Live</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 1. Shop Open / Closed Control */}
+            <section className="bg-white border-2 border-[#111827] rounded-2xl shadow-[4px_4px_0px_#111827] p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-lg font-extrabold text-[#111827] flex items-center gap-2">
+                    <Power className="w-4 h-4 text-[#0F766E]" />
+                    <span>Shop Open / Closed Status</span>
+                  </h3>
+                  <p className="text-xs text-[#4B5563] mt-0.5">
+                    Close the store temporarily for holidays, stock-taking, or Sunday off.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSaveDesign(
+                        { ...designDraft, shopOpen: true },
+                        'Shop is now OPEN for customers'
+                      )
+                    }
+                    className={`px-4 py-2 text-xs font-extrabold rounded-full border-2 border-[#111827] cursor-pointer whitespace-nowrap ${
+                      designDraft.shopOpen
+                        ? 'bg-[#DCFCE7] text-[#166534] shadow-[2px_2px_0px_#111827]'
+                        : 'bg-white text-[#4B5563]'
+                    }`}
+                  >
+                    Shop Open
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSaveDesign(
+                        { ...designDraft, shopOpen: false },
+                        'Shop marked CLOSED — notice banner active'
+                      )
+                    }
+                    className={`px-4 py-2 text-xs font-extrabold rounded-full border-2 border-[#111827] cursor-pointer whitespace-nowrap ${
+                      !designDraft.shopOpen
+                        ? 'bg-[#FEE2E2] text-[#991B1B] shadow-[2px_2px_0px_#111827]'
+                        : 'bg-white text-[#4B5563]'
+                    }`}
+                  >
+                    Shop Closed
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 pt-1">
+                <div>
+                  <label className="block text-xs font-bold mb-1">
+                    Notice Shown When Shop Is Closed
+                  </label>
+                  <input
+                    type="text"
+                    value={designDraft.closedNotice}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({ ...p, closedNotice: e.target.value }))
+                    }
+                    placeholder="e.g. Shop is closed today for Holi. Orders resume tomorrow at 10 AM."
+                    className="w-full px-3.5 py-2 text-sm bg-[#F7F5EE] border-2 border-[#111827] rounded-xl"
+                  />
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-[#111827] cursor-pointer w-fit">
+                  <input
+                    type="checkbox"
+                    checked={designDraft.pauseCheckoutWhenClosed}
+                    onChange={(e) =>
+                      handleSaveDesign({
+                        ...designDraft,
+                        pauseCheckoutWhenClosed: e.target.checked,
+                      })
+                    }
+                    className="w-4 h-4 accent-[#172554]"
+                  />
+                  <span>Pause new orders at checkout while shop is closed</span>
+                </label>
+              </div>
+            </section>
+
+            {/* 2. Hero Headings & Button Text */}
+            <section className="bg-white border-2 border-[#111827] rounded-2xl shadow-[4px_4px_0px_#111827] p-6 space-y-4">
+              <div>
+                <h3 className="font-display text-lg font-extrabold text-[#111827]">
+                  Homepage Headings &amp; Store Buttons
+                </h3>
+                <p className="text-xs text-[#4B5563] mt-0.5">
+                  Change the main hero heading, intro message, location tag, and button wording.
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold mb-1">Top Location Line</label>
+                  <input
+                    type="text"
+                    value={designDraft.heroLocationLine}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({ ...p, heroLocationLine: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2 text-xs font-mono font-bold bg-[#F7F5EE] border-2 border-[#111827] rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">Main Hero Heading</label>
+                  <input
+                    type="text"
+                    value={designDraft.heroHeadline}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({ ...p, heroHeadline: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2 text-sm font-bold bg-[#F7F5EE] border-2 border-[#111827] rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">Hero Description</label>
+                  <textarea
+                    rows={2}
+                    value={designDraft.heroSubtext}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({ ...p, heroSubtext: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2 text-sm bg-[#F7F5EE] border-2 border-[#111827] rounded-xl resize-none"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Stationery Button Text
+                    </label>
+                    <input
+                      type="text"
+                      value={designDraft.primaryCtaLabel}
+                      onChange={(e) =>
+                        setDesignDraft((p) => ({ ...p, primaryCtaLabel: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 text-xs font-bold bg-[#F7F5EE] border-2 border-[#111827] rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Print Studio Button Text
+                    </label>
+                    <input
+                      type="text"
+                      value={designDraft.secondaryCtaLabel}
+                      onChange={(e) =>
+                        setDesignDraft((p) => ({ ...p, secondaryCtaLabel: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 text-xs font-bold bg-[#F7F5EE] border-2 border-[#111827] rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Gifts Button Text
+                    </label>
+                    <input
+                      type="text"
+                      value={designDraft.giftsCtaLabel}
+                      onChange={(e) =>
+                        setDesignDraft((p) => ({ ...p, giftsCtaLabel: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 text-xs font-bold bg-[#F7F5EE] border-2 border-[#111827] rounded-xl"
+                    />
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* 3. Offer Percentages & Delivery Schedule */}
+            <section className="bg-white border-2 border-[#111827] rounded-2xl shadow-[4px_4px_0px_#111827] p-6 space-y-5">
+              <div>
+                <h3 className="font-display text-lg font-extrabold text-[#111827]">
+                  Offer Percentages &amp; Delivery Days
+                </h3>
+                <p className="text-xs text-[#4B5563] mt-0.5">
+                  Adjust bulk paper discount % (e.g. 15%, 20%, 24%), free-shipping limit, and
+                  which days you dispatch orders.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="p-4 rounded-xl bg-[#F7F5EE] border-2 border-[#111827] space-y-3">
+                  <label className="block text-xs font-extrabold uppercase tracking-wider text-[#172554]">
+                    Bulk Paper Discount % (Displayed Site-Wide)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[15, 20, 24, 30].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() =>
+                          setDesignDraft((p) => ({
+                            ...p,
+                            bulkOfferPercent: pct,
+                            bulkOfferStripTitle: `Buying 2,000+ sheets for coaching, school, or office? Save up to ${pct}% with live bulk slabs.`,
+                          }))
+                        }
+                        className={`px-3 py-1.5 text-xs font-mono font-extrabold rounded-full border-2 border-[#111827] cursor-pointer ${
+                          designDraft.bulkOfferPercent === pct
+                            ? 'bg-[#172554] text-[#D9F238]'
+                            : 'bg-white text-[#111827] hover:bg-[#D9F238]'
+                        }`}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min={1}
+                      max={75}
+                      value={designDraft.bulkOfferPercent}
+                      onChange={(e) =>
+                        setDesignDraft((p) => ({
+                          ...p,
+                          bulkOfferPercent: Math.max(
+                            1,
+                            Math.min(75, Number(e.target.value) || 15)
+                          ),
+                        }))
+                      }
+                      aria-label="Custom bulk discount percentage"
+                      className="w-20 px-2.5 py-1.5 text-xs font-mono font-bold bg-white border-2 border-[#111827] rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Free Shipping Above (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={50}
+                      value={designDraft.freeShippingAbove}
+                      onChange={(e) =>
+                        setDesignDraft((p) => ({
+                          ...p,
+                          freeShippingAbove: Math.max(0, Number(e.target.value) || 0),
+                        }))
+                      }
+                      className="w-32 px-3 py-1.5 text-sm font-mono font-bold bg-white border-2 border-[#111827] rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#F7F5EE] border-2 border-[#111827] space-y-3">
+                  <label className="block text-xs font-extrabold uppercase tracking-wider text-[#172554]">
+                    Delivery / Dispatch Days Wording
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      'Same Day',
+                      'Mon–Sat',
+                      'All Days Except Sun',
+                      'Next Day',
+                    ].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() =>
+                          setDesignDraft((p) => ({ ...p, deliveryDaysLabel: preset }))
+                        }
+                        className={`px-2.5 py-1 text-[11px] font-bold rounded-full border border-[#111827] cursor-pointer ${
+                          designDraft.deliveryDaysLabel === preset
+                            ? 'bg-[#0F766E] text-white'
+                            : 'bg-white text-[#111827] hover:bg-[#D9F238]'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={designDraft.deliveryDaysLabel}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({ ...p, deliveryDaysLabel: e.target.value }))
+                    }
+                    placeholder="e.g. All Days Except Sunday"
+                    className="w-full px-3 py-2 text-sm font-bold bg-white border-2 border-[#111827] rounded-lg"
+                  />
+                  <input
+                    type="text"
+                    value={designDraft.deliveryDaysSubtext}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({ ...p, deliveryDaysSubtext: e.target.value }))
+                    }
+                    placeholder="e.g. Gwalior Local Dispatch (10 AM – 8 PM)"
+                    className="w-full px-3 py-2 text-xs bg-white border-2 border-[#111827] rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold mb-1">
+                    Mid-Page Bulk Offer Strip Text
+                  </label>
+                  <input
+                    type="text"
+                    value={designDraft.bulkOfferStripTitle}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({ ...p, bulkOfferStripTitle: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2 text-xs font-bold bg-[#F7F5EE] border-2 border-[#111827] rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">Strip Button Text</label>
+                  <input
+                    type="text"
+                    value={designDraft.bulkOfferStripCta}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({ ...p, bulkOfferStripCta: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2 text-xs font-bold bg-[#F7F5EE] border-2 border-[#111827] rounded-xl"
+                  />
+                </div>
+              </div>
+            </section>
+
+            {/* 4. Zero-Fee Direct UPI QR Setup (Dynamic vs Static Toggle) */}
+            <section className="bg-white border-2 border-[#111827] rounded-2xl shadow-[4px_4px_0px_#111827] p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-lg font-extrabold text-[#111827] flex items-center gap-2">
+                    <QrCode className="w-4 h-4 text-[#0F766E]" />
+                    <span>Zero-Fee Direct UPI QR Setup (No Razorpay Fee)</span>
+                  </h3>
+                  <p className="text-xs text-[#4B5563] mt-0.5">
+                    Money goes directly to your bank account with 0% gateway charges. Choose
+                    auto-filled Dynamic QR or upload your shop counter Static QR.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSaveDesign(
+                        {
+                          ...designDraft,
+                          upi: { ...designDraft.upi, mode: 'dynamic' },
+                        },
+                        'Switched checkout to Dynamic UPI QR (amount pre-filled)'
+                      )
+                    }
+                    className={`px-3.5 py-2 text-xs font-extrabold rounded-full border-2 border-[#111827] cursor-pointer whitespace-nowrap ${
+                      designDraft.upi.mode === 'dynamic'
+                        ? 'bg-[#0F766E] text-white shadow-[2px_2px_0px_#111827]'
+                        : 'bg-white text-[#111827]'
+                    }`}
+                  >
+                    Dynamic QR (Auto Amount)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSaveDesign(
+                        {
+                          ...designDraft,
+                          upi: { ...designDraft.upi, mode: 'static' },
+                        },
+                        'Switched checkout to Uploaded Static Shop QR'
+                      )
+                    }
+                    className={`px-3.5 py-2 text-xs font-extrabold rounded-full border-2 border-[#111827] cursor-pointer whitespace-nowrap ${
+                      designDraft.upi.mode === 'static'
+                        ? 'bg-[#172554] text-[#D9F238] shadow-[2px_2px_0px_#111827]'
+                        : 'bg-white text-[#111827]'
+                    }`}
+                  >
+                    Uploaded Static QR
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold mb-1">
+                    Shop Merchant UPI ID *
+                  </label>
+                  <input
+                    type="text"
+                    value={designDraft.upi.upiId}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({
+                        ...p,
+                        upi: { ...p.upi, upiId: e.target.value },
+                      }))
+                    }
+                    placeholder="e.g. truecolorsgwalior@okaxis"
+                    className="w-full px-3.5 py-2 text-sm font-mono font-bold bg-[#F7F5EE] border-2 border-[#111827] rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">
+                    Payee / Account Name *
+                  </label>
+                  <input
+                    type="text"
+                    value={designDraft.upi.payeeName}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({
+                        ...p,
+                        upi: { ...p.upi, payeeName: e.target.value },
+                      }))
+                    }
+                    placeholder="e.g. True Colors Gwalior"
+                    className="w-full px-3.5 py-2 text-sm font-bold bg-[#F7F5EE] border-2 border-[#111827] rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold mb-1">
+                  Checkout Payment Instructions
+                </label>
+                <input
+                  type="text"
+                  value={designDraft.upi.instructions}
+                  onChange={(e) =>
+                    setDesignDraft((p) => ({
+                      ...p,
+                      upi: { ...p.upi, instructions: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3.5 py-2 text-xs bg-[#F7F5EE] border-2 border-[#111827] rounded-xl"
+                />
+              </div>
+
+              {/* Static Shop Counter QR Image Upload */}
+              <div className="p-4 rounded-xl bg-[#F7F5EE] border-2 border-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <div className="w-20 h-20 rounded-xl bg-white border-2 border-[#111827] flex items-center justify-center overflow-hidden shrink-0">
+                    {designDraft.upi.staticQrDataUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={designDraft.upi.staticQrDataUrl}
+                        alt="Uploaded static shop UPI QR"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain p-1"
+                      />
+                    ) : (
+                      <QrCode className="w-8 h-8 text-[#94A3B8]" />
+                    )}
+                  </div>
+                  <div className="text-xs">
+                    <p className="font-extrabold text-[#111827]">
+                      Static Shop Counter QR Image (Optional)
+                    </p>
+                    <p className="text-[#4B5563] mt-0.5 max-w-[44ch]">
+                      Upload a photo of your GPay / PhonePe / Paytm merchant standee QR if you
+                      prefer customers scanning your static QR code.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <label className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold rounded-full bg-[#D9F238] border-2 border-[#111827] text-[#111827] hover:bg-white cursor-pointer whitespace-nowrap">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>
+                      {designDraft.upi.staticQrDataUrl ? 'Replace QR' : 'Upload Static QR'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleUploadStaticQr}
+                      className="hidden"
+                    />
+                  </label>
+                  {designDraft.upi.staticQrDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSaveDesign(
+                          {
+                            ...designDraft,
+                            upi: {
+                              ...designDraft.upi,
+                              staticQrDataUrl: undefined,
+                              mode: 'dynamic',
+                            },
+                          },
+                          'Removed static QR — using Dynamic QR'
+                        )
+                      }
+                      className="px-3 py-2 text-xs font-bold text-[#B91C1C] hover:bg-[#FEE2E2] rounded-full cursor-pointer whitespace-nowrap"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
+
         {/* ============================================================
             TAB 1: INVENTORY, MERCHANDISING FLAGS & BULK SLABS
            ============================================================ */}
@@ -1872,6 +2576,71 @@ export default function ShopkeeperPortal() {
                       placeholder="Supporting subtext"
                       className="w-full px-3 py-2 text-xs bg-white border border-[#111827] rounded-lg"
                     />
+
+                    {/* Banner Button Text + Custom Banner Image Upload */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center pt-1">
+                      <input
+                        type="text"
+                        value={banner.ctaLabel}
+                        onChange={(e) => {
+                          const nextBanners = promoDraft.banners.map((b) =>
+                            b.id === banner.id ? { ...b, ctaLabel: e.target.value } : b
+                          );
+                          handleSavePromo({ ...promoDraft, banners: nextBanners });
+                        }}
+                        placeholder="Banner button text (e.g. Shop Paper Deals)"
+                        className="px-3 py-2 text-xs font-bold bg-white border border-[#111827] rounded-lg"
+                      />
+
+                      <div className="flex items-center justify-between gap-2 bg-white border border-[#111827] rounded-lg px-3 py-1.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {banner.imageDataUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={banner.imageDataUrl}
+                              alt={`Banner ${idx + 1} visual`}
+                              referrerPolicy="no-referrer"
+                              className="w-9 h-7 rounded object-cover border border-[#CBD5E1] shrink-0"
+                            />
+                          ) : (
+                            <ImageIcon className="w-4 h-4 text-[#64748B] shrink-0" />
+                          )}
+                          <span className="text-[11px] font-semibold text-[#334155] truncate">
+                            {banner.imageDataUrl ? 'Custom banner image live' : 'No custom image'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#D9F238] border border-[#111827] text-[11px] font-extrabold text-[#111827] cursor-pointer whitespace-nowrap">
+                            <Upload className="w-3 h-3" />
+                            <span>{banner.imageDataUrl ? 'Replace' : 'Upload Image'}</span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              onChange={(e) => handleUploadBannerImage(banner.id, e)}
+                              className="hidden"
+                            />
+                          </label>
+                          {banner.imageDataUrl && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextBanners = promoDraft.banners.map((b) =>
+                                  b.id === banner.id ? { ...b, imageDataUrl: undefined } : b
+                                );
+                                handleSavePromo(
+                                  { ...promoDraft, banners: nextBanners },
+                                  'Removed banner image'
+                                );
+                              }}
+                              aria-label="Remove banner image"
+                              className="p-1 text-[#B91C1C] hover:bg-[#FEE2E2] rounded cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -2308,7 +3077,7 @@ export default function ShopkeeperPortal() {
                   return (
                     <article
                       key={ord.orderId}
-                      className="bg-white border-2 border-[#111827] rounded-2xl shadow-[4px_4px_0px_#111827] p-5 space-y-4"
+                      className="bg-white border-2 border-[#111827] rounded-2xl shadow-[4px_4px_0px_#111827] p-4 sm:p-5 space-y-4"
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E2E8F0]">
                         <div>
@@ -2331,14 +3100,101 @@ export default function ShopkeeperPortal() {
                         </div>
 
                         <div className="text-left sm:text-right">
-                          <p className="font-mono text-lg font-extrabold text-[#111827]">
+                          <p className="font-mono text-lg font-extrabold text-[#111827] tabular-nums">
                             {formatINR(ord.total)}
                           </p>
-                          <p className="text-xs text-[#4B5563]">
-                            {ord.paymentMethod === 'cod' ? 'Cash on Delivery' : 'UPI / Card'}
+                          <p className="text-xs font-semibold text-[#4B5563]">
+                            {ord.paymentMethod === 'cod'
+                              ? 'Cash on Delivery (COD)'
+                              : ord.paymentStatus === 'verified'
+                                ? 'Direct UPI · Payment Approved'
+                                : ord.paymentStatus === 'rejected'
+                                  ? 'Direct UPI · Flagged / Unpaid'
+                                  : 'Direct UPI · Pending Bank Check'}
                           </p>
                         </div>
                       </div>
+
+                      {/* Zero-Fee Direct UPI Verification Bar (UTR + Receipt + Approve / Reject) */}
+                      {ord.paymentMethod !== 'cod' && (
+                        <div
+                          className={`p-3.5 rounded-xl border-2 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs ${
+                            ord.paymentStatus === 'verified'
+                              ? 'bg-[#F0FDF4] border-[#166534]'
+                              : ord.paymentStatus === 'rejected'
+                                ? 'bg-[#FEF2F2] border-[#991B1B]'
+                                : 'bg-[#FFFBEB] border-[#B45309]'
+                          }`}
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <p className="font-extrabold text-[#111827] flex flex-wrap items-center gap-2">
+                              <QrCode className="w-4 h-4 text-[#0F766E] shrink-0" />
+                              <span>
+                                {ord.paymentStatus === 'verified'
+                                  ? `UPI Approved${
+                                      ord.paymentVerifiedAt
+                                        ? ` · ${ord.paymentVerifiedAt}`
+                                        : ''
+                                    }`
+                                  : ord.paymentStatus === 'rejected'
+                                    ? 'Payment Marked Unpaid / Not Matched'
+                                    : 'Action Needed: Verify Money in Your Bank/UPI App'}
+                              </span>
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2 text-[#334155]">
+                              <span>
+                                UTR / Ref:{' '}
+                                <strong className="font-mono text-[#111827]">
+                                  {ord.upiUtr || 'Not provided'}
+                                </strong>
+                              </span>
+                              {ord.upiUtr && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyUtr(ord.upiUtr!)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#111827]/25 bg-white hover:bg-[#D9F238] text-[11px] font-bold cursor-pointer"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  <span>{copiedUtr === ord.upiUtr ? 'Copied' : 'Copy UTR'}</span>
+                                </button>
+                              )}
+                              {ord.upiProofImage && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewProofImage(ord.upiProofImage!)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#111827] bg-white hover:bg-[#D9F238] text-[11px] font-bold text-[#172554] cursor-pointer"
+                                >
+                                  <Camera className="w-3 h-3" />
+                                  <span>View Screenshot</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {ord.paymentStatus !== 'verified' && (
+                              <button
+                                type="button"
+                                onClick={() => handleVerifyUpiPayment(ord, 'verified')}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#0F766E] hover:bg-[#115E59] text-white border-2 border-[#111827] text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Approve Payment</span>
+                              </button>
+                            )}
+                            {ord.paymentStatus !== 'rejected' && (
+                              <button
+                                type="button"
+                                onClick={() => handleVerifyUpiPayment(ord, 'rejected')}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#FEE2E2] text-[#991B1B] border-2 border-[#991B1B] text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                <span>Reject / Unpaid</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
 
                       <div className="space-y-1.5 text-xs">
                         {ord.items.map((it, i) => (
@@ -2629,6 +3485,45 @@ export default function ShopkeeperPortal() {
           </form>
         )}
       </main>
+
+      {/* UPI Payment Receipt Screenshot Lightbox */}
+      {previewProofImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Customer UPI payment screenshot"
+          onClick={() => setPreviewProofImage(null)}
+          className="fixed inset-0 z-50 bg-[#111827]/80 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border-2 border-[#111827] rounded-2xl max-w-md w-full overflow-hidden shadow-[6px_6px_0px_#D9F238]"
+          >
+            <div className="px-4 py-3 bg-[#172554] text-[#F7F5EE] flex items-center justify-between">
+              <p className="text-xs font-bold uppercase tracking-wider">
+                Customer UPI Payment Screenshot
+              </p>
+              <button
+                type="button"
+                onClick={() => setPreviewProofImage(null)}
+                aria-label="Close receipt preview"
+                className="w-7 h-7 rounded-full bg-white text-[#111827] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-[#F7F5EE] flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewProofImage}
+                alt="Customer attached UPI receipt"
+                referrerPolicy="no-referrer"
+                className="max-h-[70vh] w-auto rounded-lg border border-[#CBD5E1]"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Portal Feedback Toast */}
       {toast && (

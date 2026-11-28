@@ -2,59 +2,76 @@
 
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
 
-const FAQS = [
-  {
-    q: 'Why do Stationery, Print Studio, and Gifts have separate carts but one login?',
-    a: 'Most customers visit True Colors for one focused need—like bulk school paper, custom team printing, or a festival gift box. Keeping each store personalized with its own cart and order history prevents mix-ups, while your single True Colors login carries your name, mobile, and Gwalior or pan-India address across every store automatically.',
-  },
-  {
-    q: 'How does the Bulk Quantity Calculator work for paper and institutional orders?',
-    a: 'Open any Stationery, Print Studio, or Gifts product to use our live Bulk Calculator. For example, choosing 5+ or 10+ reams (2,500–5,000 sheets) unlocks 10%–24% instant institutional savings compared to single-ream pricing, with GST tax invoices generated automatically.',
-  },
-  {
-    q: 'Do you provide GST tax invoices for Input Tax Credit (ITC)?',
-    a: 'Yes. Every True Colors order includes a compliant Indian GST tax invoice carrying our Madhya Pradesh GSTIN (23AABCT4821K1Z5) and HSN codes. Schools, coaching institutes, and corporate buyers can claim full Input Tax Credit.',
-  },
-  {
-    q: 'How fast is dispatch from your Gwalior studio across Madhya Pradesh and India?',
-    a: 'Ready-to-ship stationery and Ready-to-Gift hampers dispatch same day from our City Centre, Lashkar, Gwalior studio—with same-day local Gwalior delivery and 2–4 day express courier delivery across India via BlueDart and Delhivery.',
-  },
-  {
-    q: 'What are the shipping charges and Cash on Delivery (COD) options?',
-    a: 'Express shipping is completely free on orders above ₹999 (flat ₹99 below ₹999). We support UPI, RuPay, Credit/Debit cards, NetBanking, and Cash on Delivery across Gwalior and 19,000+ Indian PIN codes.',
-  },
-  {
-    q: 'What is your return and print-defect replacement guarantee?',
-    a: 'Unused stationery and Ready-to-Gift boxes can be returned within 7 days of delivery. Custom printed items are eligible for an immediate free reprint or full refund if there is any ink defect or transit damage.',
-  },
-];
+interface FaqItem {
+  q: string;
+  a: string;
+}
 
-export default function FaqSection() {
+interface FaqSectionProps {
+  bulkOfferPercent?: number;
+  deliveryDaysLabel?: string;
+  deliveryDaysSubtext?: string;
+  freeShippingAbove?: number;
+}
+
+export default function FaqSection({
+  bulkOfferPercent = 24,
+  deliveryDaysLabel = 'Same Day',
+  deliveryDaysSubtext = 'Gwalior delivery (Mon–Sat)',
+  freeShippingAbove = 999,
+}: FaqSectionProps) {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
+
+  const faqs: FaqItem[] = [
+    {
+      q: 'Why do Stationery, Print Studio, and Gifts have separate carts?',
+      a: 'Most customers come for one thing at a time — like bulk paper for a coaching centre, printed T-shirts for an event, or a gift box. Keeping the carts separate stops order mix-ups, while your single True Colors login keeps your name, phone, and address ready in all three sections.',
+    },
+    {
+      q: 'How does Direct UPI payment work without extra gateway fees?',
+      a: 'At checkout, pick Direct UPI to scan our QR code with Google Pay, PhonePe, Paytm, or BHIM. Once you pay, enter the 12-digit UTR number from your receipt. Our shop matches the UTR with our bank message and approves your order right away — with zero extra fee.',
+    },
+    {
+      q: 'How much can I save on bulk paper and office orders?',
+      a: `Open any item and check the Bulk Calculator before adding to cart. Buying 5 to 25 reams (2,500+ sheets) unlocks up to ${bulkOfferPercent}% off compared to single-pack rates, and you get a proper GST bill with every order.`,
+    },
+    {
+      q: 'Do you give GST bills for schools, coaching centres, and offices?',
+      a: 'Yes. Every order comes with a GST invoice showing our Madhya Pradesh GSTIN (23AABCT4821K1Z5) and item HSN codes so schools, coaching institutes, and businesses can claim Input Tax Credit.',
+    },
+    {
+      q: 'How fast do you deliver in Gwalior and across India?',
+      a: `Ready stationery and gift boxes go out from our City Centre, Lashkar shop (${deliveryDaysLabel} · ${deliveryDaysSubtext}). Orders to other Indian cities arrive in 2 to 4 working days via courier.`,
+    },
+    {
+      q: 'What are the delivery charges and return rules?',
+      a: `Delivery is free on orders above ₹${freeShippingAbove} (flat ₹99 below that). Cash on Delivery and Direct UPI are both available. Unused stationery or ready gift boxes can be returned within 7 days, and any print mistake on our side is reprinted free.`,
+    },
+  ];
 
   return (
     <section
       id="institutional-faq"
-      className="bg-[#F7F5EE] border-t-2 border-[#111827]"
+      className="bg-[#F7F5EE] border-t-2 border-[#111827] [content-visibility:auto] [contain-intrinsic-size:1px_520px]"
     >
-      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-20">
+      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-18">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
           <div className="lg:col-span-4">
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#0F766E]">
-              Institutional &amp; Shipping FAQ
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#0F766E]">
+              Common Questions
             </p>
             <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-[#111827] mt-2 [text-wrap:balance]">
-              answers for bulk &amp; pan-India orders
+              Quick answers before you order
             </h2>
             <p className="mt-3 text-sm text-[#4B5563] leading-relaxed">
-              Everything you need to know about GST invoicing, custom print turnaround, COD availability, and institutional gifting.
+              Clear details on Direct UPI, Cash on Delivery, GST bills, bulk paper rates,
+              and local Gwalior delivery.
             </p>
           </div>
 
           <div className="lg:col-span-8 space-y-3">
-            {FAQS.map((item, idx) => {
+            {faqs.map((item, idx) => {
               const isOpen = openIndex === idx;
               return (
                 <div
@@ -71,7 +88,7 @@ export default function FaqSection() {
                       {item.q}
                     </span>
                     <span
-                      className={`w-8 h-8 rounded-full border-2 border-[#111827] flex items-center justify-center shrink-0 transition-transform duration-200 ${
+                      className={`w-8 h-8 rounded-full border-2 border-[#111827] flex items-center justify-center shrink-0 transition-transform duration-150 ${
                         isOpen ? 'bg-[#D9F238] rotate-180' : 'bg-[#F7F5EE]'
                       }`}
                     >
@@ -79,21 +96,11 @@ export default function FaqSection() {
                     </span>
                   </button>
 
-                  <AnimatePresence initial={false}>
-                    {isOpen && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                        className="overflow-hidden"
-                      >
-                        <div className="px-5 sm:px-6 pb-5 pt-1 text-sm leading-relaxed text-[#4B5563] border-t border-[#111827]/12">
-                          {item.a}
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                  {isOpen && (
+                    <div className="px-5 sm:px-6 pb-5 pt-3 text-sm leading-relaxed text-[#4B5563] border-t border-[#111827]/12">
+                      {item.a}
+                    </div>
+                  )}
                 </div>
               );
             })}

@@ -38,7 +38,7 @@ function LegalPolicyContent({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#161211]/65 backdrop-blur-xs p-0 sm:p-4 lg:p-6 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#161211]/70 p-0 sm:p-4 lg:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="legal-modal-title"
@@ -48,19 +48,19 @@ function LegalPolicyContent({
         initial={{ opacity: 0, y: 14, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 10, scale: 0.98 }}
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[820px] max-h-[100dvh] sm:max-h-[88vh] bg-[#F7F4EA] sm:rounded-2xl border-2 border-[#161211] shadow-[8px_8px_0px_#161211] overflow-hidden flex flex-col"
+        className="w-full max-w-[820px] h-[100dvh] sm:h-auto sm:max-h-[88vh] bg-[#F7F4EA] sm:rounded-2xl border-0 sm:border-2 border-[#161211] sm:shadow-[8px_8px_0px_#161211] overflow-hidden flex flex-col"
       >
         {/* Header */}
-        <div className="px-6 py-5 bg-[#F5C6D6] border-b-2 border-[#161211] flex items-center justify-between gap-4 shrink-0">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-[#161211]/80">
+        <div className="px-4 sm:px-6 py-4 sm:py-5 bg-[#F5C6D6] border-b-2 border-[#161211] flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#161211]/80 truncate">
               {legal.legalBusinessName} · Updated {legal.lastUpdated}
             </p>
             <h2
               id="legal-modal-title"
-              className="font-display text-xl sm:text-2xl font-extrabold text-[#161211] mt-0.5"
+              className="font-display text-lg sm:text-2xl font-extrabold text-[#161211] mt-0.5 truncate"
             >
               Legal Policies &amp; Compliance
             </h2>
@@ -69,14 +69,14 @@ function LegalPolicyContent({
             type="button"
             onClick={onClose}
             aria-label="Close legal policies"
-            className="w-9 h-9 rounded-full border-2 border-[#161211] bg-[#F7F4EA] flex items-center justify-center text-[#161211] hover:bg-[#D9F238] cursor-pointer shrink-0"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-full border-2 border-[#161211] bg-[#F7F4EA] flex items-center justify-center text-[#161211] hover:bg-[#D9F238] cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Policy Tabs */}
-        <div className="px-6 py-3.5 border-b-2 border-[#161211] bg-white shrink-0 overflow-x-auto">
+        <div className="px-4 sm:px-6 py-3 border-b-2 border-[#161211] bg-white shrink-0 overflow-x-auto no-scrollbar">
           <div className="inline-flex items-center gap-2">
             {tabs.map((tab) => (
               <button
@@ -96,7 +96,7 @@ function LegalPolicyContent({
         </div>
 
         {/* Policy Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
           {activeTab === 'privacy' && (
             <div className="space-y-4">
               <div className="flex items-center gap-2 text-[#161211]">

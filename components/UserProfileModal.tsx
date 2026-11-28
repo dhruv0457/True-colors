@@ -23,7 +23,8 @@ import {
   SHARED_STORAGE_KEYS,
   getStoreOrdersKey,
   readCustomerProfile,
-  readStoreOrders,
+  readCustomerProfileAsync,
+  readStoreOrdersAsync,
   saveCustomerProfile,
   type UnifiedCustomerProfile,
 } from '@/lib/store-client';
@@ -87,13 +88,22 @@ function UserProfileModalContent({
   }, [propOrders]);
 
   useEffect(() => {
+    let active = true;
+    void readCustomerProfileAsync().then((loaded) => {
+      if (active) setProfile(loaded ?? DEFAULT_CUSTOMER_PROFILE);
+    });
+
     const storeOrdersKey = getStoreOrdersKey(storeKey);
     const handleStorage = (e: StorageEvent) => {
       if (e.key === storeOrdersKey) {
-        setStoredOrders(readStoreOrders(storeKey));
+        void readStoreOrdersAsync(storeKey).then((fresh) => {
+          if (active) setStoredOrders(fresh);
+        });
       }
       if (e.key === SHARED_STORAGE_KEYS.profile) {
-        setProfile(readCustomerProfile() ?? DEFAULT_CUSTOMER_PROFILE);
+        void readCustomerProfileAsync().then((loaded) => {
+          if (active) setProfile(loaded ?? DEFAULT_CUSTOMER_PROFILE);
+        });
       }
     };
     const handleKey = (e: KeyboardEvent) => {
@@ -102,6 +112,7 @@ function UserProfileModalContent({
     window.addEventListener('storage', handleStorage);
     window.addEventListener('keydown', handleKey);
     return () => {
+      active = false;
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('keydown', handleKey);
     };
@@ -142,7 +153,7 @@ function UserProfileModalContent({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/70 backdrop-blur-xs p-0 sm:p-4 lg:p-6 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/75 p-0 sm:p-4 lg:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="user-profile-title"
@@ -152,21 +163,21 @@ function UserProfileModalContent({
         initial={{ opacity: 0, y: 14, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 10, scale: 0.98 }}
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[960px] max-h-[100dvh] sm:max-h-[90vh] bg-[#F7F5EE] sm:rounded-2xl border-2 border-[#111827] shadow-[8px_8px_0px_#111827] overflow-hidden flex flex-col"
+        className="w-full max-w-[960px] h-[100dvh] sm:h-auto sm:max-h-[90vh] bg-[#F7F5EE] sm:rounded-2xl border-0 sm:border-2 border-[#111827] sm:shadow-[8px_8px_0px_#111827] overflow-hidden flex flex-col"
       >
         {/* Modal Header */}
         <div
-          className={`px-5 sm:px-7 py-5 ${headerBg} text-[#F7F5EE] border-b-2 border-[#111827] flex items-center justify-between gap-4 shrink-0`}
+          className={`px-4 sm:px-7 py-4 sm:py-5 ${headerBg} text-[#F7F5EE] border-b-2 border-[#111827] flex items-center justify-between gap-3 shrink-0`}
         >
           <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#D9F238]">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#D9F238] truncate">
               True Colors {storeName} · <span className="text-[#F7F5EE]">{displayName}</span>
             </p>
             <h2
               id="user-profile-title"
-              className="font-display text-xl sm:text-2xl font-extrabold text-[#F7F5EE] mt-0.5 truncate"
+              className="font-display text-lg sm:text-2xl font-extrabold text-[#F7F5EE] mt-0.5 truncate"
             >
               My {storeName} Orders &amp; Shared Profile
             </h2>
@@ -176,18 +187,18 @@ function UserProfileModalContent({
             type="button"
             onClick={onClose}
             aria-label="Close user profile"
-            className="w-9 h-9 rounded-full border-2 border-[#111827] bg-[#F7F5EE] flex items-center justify-center text-[#111827] hover:bg-[#D9F238] transition-colors shrink-0 cursor-pointer"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-full border-2 border-[#111827] bg-[#F7F5EE] flex items-center justify-center text-[#111827] hover:bg-[#D9F238] transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Navigation Tabs & Account Summary Strip */}
-        <div className="px-5 sm:px-7 py-3.5 bg-white border-b-2 border-[#111827] flex flex-wrap items-center justify-between gap-4 shrink-0">
+        <div className="px-4 sm:px-7 py-3 bg-white border-b-2 border-[#111827] flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div
             role="tablist"
             aria-label="User profile sections"
-            className="inline-flex items-center gap-2"
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-full"
           >
             <button
               type="button"
@@ -248,7 +259,7 @@ function UserProfileModalContent({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-7">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-7">
           {activeTab === 'orders' && (
             <AccountOrdersView
               storeKey={storeKey}
@@ -358,7 +369,7 @@ function UserProfileModalContent({
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label
                       htmlFor="prof-city"

@@ -13,7 +13,6 @@ import {
   Tag,
   Zap,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
 import SafeProductImage from './SafeProductImage';
 import {
   formatINR,
@@ -205,75 +204,67 @@ export default function GiftStoreHoarding({
         className="rounded-2xl border-2 border-[#111827] shadow-[6px_6px_0px_#111827] overflow-hidden text-[#F7F5EE] transition-colors duration-300"
         style={{ backgroundColor: current.accentBg || '#701A75' }}
       >
-        <div className="p-5 sm:p-7 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
+        <div className="p-4 sm:p-7 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 lg:gap-8 items-center">
           {/* Left Campaign Story & Primary Action */}
-          <div className="lg:col-span-7">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={current.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <div className="flex flex-wrap items-center gap-2.5 text-xs">
-                  <span
-                    className="inline-flex items-center gap-1.5 font-mono font-extrabold uppercase tracking-wider"
-                    style={{ color: campaign.accentText }}
-                  >
-                    <CampaignIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>{campaign.label}</span>
-                  </span>
-                  <span className="text-white/40" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="font-mono text-xs text-white/90 font-semibold">
-                    {current.eyebrow}
-                  </span>
-                  {current.countdownHours > 0 && (
-                    <HoardingCountdown
-                      key={`${current.id}-${current.countdownHours}`}
-                      hours={current.countdownHours}
-                    />
-                  )}
-                </div>
+          <div className="lg:col-span-7 min-w-0">
+            <div key={current.id}>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span
+                  className="inline-flex items-center gap-1.5 font-mono font-extrabold uppercase tracking-wider"
+                  style={{ color: campaign.accentText }}
+                >
+                  <CampaignIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{campaign.label}</span>
+                </span>
+                <span className="text-white/40" aria-hidden="true">
+                  ·
+                </span>
+                <span className="font-mono text-xs text-white/90 font-semibold">
+                  {current.eyebrow}
+                </span>
+                {current.countdownHours > 0 && (
+                  <HoardingCountdown
+                    key={`${current.id}-${current.countdownHours}`}
+                    hours={current.countdownHours}
+                  />
+                )}
+              </div>
 
-                <h2 className="mt-3 font-display text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-[1.08] [text-wrap:balance]">
-                  {current.headline}
-                </h2>
+              <h2 className="mt-2.5 sm:mt-3 font-display text-xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-[1.08] [text-wrap:balance]">
+                {current.headline}
+              </h2>
 
-                <p className="mt-2.5 text-sm sm:text-base text-[#F5D0FE] leading-relaxed max-w-[56ch]">
-                  {current.subtext}
-                </p>
+              <p className="mt-2 text-sm sm:text-base text-[#F5D0FE] leading-relaxed max-w-[56ch]">
+                {current.subtext}
+              </p>
 
-                <div className="mt-5 flex flex-wrap items-center gap-3">
+              <div className="mt-4 sm:mt-5 flex flex-wrap items-center gap-2.5 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => onAction(current)}
+                  className="tactile-btn-lime inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] hover:bg-white rounded-full whitespace-nowrap cursor-pointer"
+                >
+                  <span>{current.ctaLabel}</span>
+                  <ArrowUpRight className="w-4 h-4 stroke-[2.5]" />
+                </button>
+
+                {current.promoCode && current.promoCode.trim().length > 0 && (
                   <button
                     type="button"
-                    onClick={() => onAction(current)}
-                    className="tactile-btn-lime inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] hover:bg-white rounded-full whitespace-nowrap cursor-pointer"
+                    onClick={() => handleCopyCode(current.promoCode!.trim())}
+                    className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2.5 rounded-full bg-white/12 hover:bg-white/20 border-2 border-white/35 text-xs font-mono font-bold text-white transition-colors whitespace-nowrap cursor-pointer"
+                    title="Click to copy offer code"
                   >
-                    <span>{current.ctaLabel}</span>
-                    <ArrowUpRight className="w-4 h-4 stroke-[2.5]" />
+                    <span>Code: {current.promoCode.trim()}</span>
+                    {copiedCode === current.promoCode.trim() ? (
+                      <Check className="w-3.5 h-3.5 text-[#D9F238]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5 opacity-80" />
+                    )}
                   </button>
-
-                  {current.promoCode && current.promoCode.trim().length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handleCopyCode(current.promoCode!.trim())}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/12 hover:bg-white/20 border-2 border-white/35 text-xs font-mono font-bold text-white transition-colors whitespace-nowrap cursor-pointer"
-                      title="Click to copy offer code"
-                    >
-                      <span>Code: {current.promoCode.trim()}</span>
-                      {copiedCode === current.promoCode.trim() ? (
-                        <Check className="w-3.5 h-3.5 text-[#D9F238]" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5 opacity-80" />
-                      )}
-                    </button>
-                  )}
-                </div>
-              </motion.div>
-            </AnimatePresence>
+                )}
+              </div>
+            </div>
           </div>
 
           {/* Right Live Matching Gift Picks Strip */}
@@ -320,8 +311,8 @@ export default function GiftStoreHoarding({
 
         {/* Campaign Switcher Footer Bar when Multiple Gift Hoardings are Configured */}
         {count > 1 && (
-          <div className="px-5 sm:px-7 lg:px-8 py-3 bg-black/20 border-t border-white/15 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 overflow-x-auto">
+          <div className="px-4 sm:px-7 lg:px-8 py-3 bg-black/20 border-t border-white/15 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar min-w-0">
               {activeHoardings.map((item, idx) => {
                 const itemMeta = resolveCampaignMeta(item);
                 const isSelected = idx === safeIdx;
@@ -347,7 +338,7 @@ export default function GiftStoreHoarding({
                 type="button"
                 onClick={() => setActiveIndex((prev) => (prev - 1 + count) % count)}
                 aria-label="Previous gift hoarding"
-                className="w-8 h-8 rounded-full bg-white/15 hover:bg-[#D9F238] hover:text-[#111827] border border-white/30 hover:border-[#111827] flex items-center justify-center transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-full bg-white/15 hover:bg-[#D9F238] hover:text-[#111827] border border-white/30 hover:border-[#111827] flex items-center justify-center transition-colors cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -355,7 +346,7 @@ export default function GiftStoreHoarding({
                 type="button"
                 onClick={() => setActiveIndex((prev) => (prev + 1) % count)}
                 aria-label="Next gift hoarding"
-                className="w-8 h-8 rounded-full bg-white/15 hover:bg-[#D9F238] hover:text-[#111827] border border-white/30 hover:border-[#111827] flex items-center justify-center transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-full bg-white/15 hover:bg-[#D9F238] hover:text-[#111827] border border-white/30 hover:border-[#111827] flex items-center justify-center transition-colors cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>

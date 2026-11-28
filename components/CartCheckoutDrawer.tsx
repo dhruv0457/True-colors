@@ -9,14 +9,17 @@ import {
   Gift,
   ArrowLeft,
   CheckCircle2,
-  CreditCard,
+  QrCode,
   Banknote,
   ShoppingBag,
   Sparkles,
+  AlertTriangle,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import SafeProductImage from './SafeProductImage';
+import UpiQrPaymentBox from './UpiQrPaymentBox';
 import {
+  DEFAULT_DESIGN_CONFIG,
   FONT_STYLE_OPTIONS,
   ORDER_STAGES,
   PRINT_COLOR_OPTIONS,
@@ -27,6 +30,7 @@ import {
   type CartItem,
   type Department,
   type OrderRecord,
+  type StorefrontDesignConfig,
 } from '@/lib/catalog';
 import type { UnifiedCustomerProfile } from '@/lib/store-client';
 
@@ -37,6 +41,7 @@ interface CartCheckoutDrawerProps {
   storeName?: string;
   items: CartItem[];
   savedProfile?: Partial<UnifiedCustomerProfile> | null;
+  designConfig?: StorefrontDesignConfig;
   onClose: () => void;
   onUpdateQty: (cartItemId: string, delta: number) => void;
   onRemoveItem: (cartItemId: string) => void;
@@ -45,7 +50,6 @@ interface CartCheckoutDrawerProps {
   onOpenMyOrders: () => void;
 }
 
-const FREE_SHIPPING_THRESHOLD = 999;
 const SHIPPING_FEE = 99;
 const GIFT_WRAP_FEE = 99;
 
@@ -85,6 +89,7 @@ function CartDrawerContent({
   storeName,
   items,
   savedProfile,
+  designConfig = DEFAULT_DESIGN_CONFIG,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -108,7 +113,10 @@ function CartDrawerContent({
   const [address, setAddress] = useState(savedProfile?.address ?? '');
   const [city, setCity] = useState(savedProfile?.city ?? '');
   const [pinCode, setPinCode] = useState(savedProfile?.pinCode ?? '');
-  const [paymentMethod, setPaymentMethod] = useState<'upi-card' | 'cod'>('upi-card');
+  const [paymentMethod, setPaymentMethod] = useState<'upi' | 'cod'>('upi');
+  const [draftOrderId] = useState<string>(() => generateOrderId(storeKey));
+  const [upiUtr, setUpiUtr] = useState('');
+  const [upiProofImage, setUpiProofImage] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
 
@@ -120,6 +128,9 @@ function CartDrawerContent({
     return () => window.removeEventListener('keydown', handleKey);
   }, [onClose]);
 
+  const freeShippingThreshold = designConfig.freeShippingAbove || 999;
+  const checkoutPaused = !designConfig.shopOpen && designConfig.pauseCheckoutWhenClosed;
+
   const subtotal = items.reduce((sum, item) => {
     return sum + getEffectiveItemPricing(item).lineTotal;
   }, 0);
@@ -129,10 +140,10 @@ function CartDrawerContent({
   }, 0);
 
   const discount = appliedPromo === 'WELCOME10' ? Math.round(subtotal * 0.1) : 0;
-  const shipping = subtotal === 0 || subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FEE;
+  const shipping = subtotal === 0 || subtotal >= freeShippingThreshold ? 0 : SHIPPING_FEE;
   const wrapCost = giftWrap && items.length > 0 ? GIFT_WRAP_FEE : 0;
   const total = Math.max(0, subtotal - discount + shipping + wrapCost);
-  const amountToFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal);
+  const amountToFreeShipping = Math.max(0, freeShippingThreshold - subtotal);
 
   // Inclusive 12% GST breakdown for Indian tax invoice
   const taxableValue = Math.round(total / 1.12);
@@ -158,6 +169,13 @@ function CartDrawerContent({
 
   const handleCheckoutSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (checkoutPaused) {
+      setFormError(
+        designConfig.closedNotice ||
+          'True Colors is currently closed for new orders. Please check back soon.'
+      );
+      return;
+    }
     if (!fullName.trim() || !phone.trim() || !address.trim() || !city.trim() || !pinCode.trim()) {
       setFormError('Please fill in all delivery fields to complete your order.');
       return;
@@ -167,7 +185,16 @@ function CartDrawerContent({
       return;
     }
 
-    const orderId = generateOrderId(storeKey);
+    const cleanUtr = upiUtr.replace(/\D/g, '');
+    if (paymentMethod === 'upi' && cleanUtr.length !== 12) {
+      setFormError(
+        'Please complete the UPI payment and enter your 12-digit UTR / UPI reference number.'
+      );
+      return;
+    }
+
+    const orderId = draftOrderId;
+    const isUpi = paymentMethod === 'upi';
 
     const newOrder: OrderRecord = {
       orderId,
@@ -181,8 +208,13 @@ function CartDrawerContent({
       }),
       estimatedDelivery: getEstimatedDeliveryDate(3),
       statusStep: 1,
-      statusLabel: ORDER_STAGES[0].statusLabel,
+      statusLabel: isUpi
+        ? 'Order Placed — Waiting for Shopkeeper UPI Approval'
+        : ORDER_STAGES[0].statusLabel,
       paymentMethod,
+      paymentStatus: isUpi ? 'pending_verification' : 'cod_due',
+      upiUtr: isUpi ? cleanUtr : undefined,
+      upiProofImage: isUpi && upiProofImage ? upiProofImage : undefined,
       giftWrap,
       giftNote: addGiftNote && giftNoteText.trim() ? giftNoteText.trim() : undefined,
       subtotal,
@@ -240,7 +272,7 @@ function CartDrawerContent({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#111827]/60 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex justify-end bg-[#111827]/65"
       role="dialog"
       aria-modal="true"
       aria-label={`${cartLabel} and checkout`}
@@ -250,13 +282,13 @@ function CartDrawerContent({
         initial={{ x: '100%' }}
         animate={{ x: 0 }}
         exit={{ x: '100%' }}
-        transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[480px] h-full bg-[#F7F5EE] border-l-2 border-[#111827] flex flex-col"
+        className="w-full max-w-[480px] h-[100dvh] bg-[#F7F5EE] border-l-0 sm:border-l-2 border-[#111827] flex flex-col"
       >
         {/* Drawer Header */}
         <div
-          className={`px-6 py-4 border-b-2 border-[#111827] flex items-center justify-between ${headerAccent}`}
+          className={`px-4 sm:px-6 py-3.5 sm:py-4 border-b-2 border-[#111827] flex items-center justify-between gap-2 ${headerAccent}`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
             {step === 'checkout' && (
@@ -321,7 +353,7 @@ function CartDrawerContent({
               </div>
             ) : (
               <>
-                <div className="px-6 py-3 bg-white border-b-2 border-[#111827] text-xs text-[#475569]">
+                <div className="px-4 sm:px-6 py-3 bg-white border-b-2 border-[#111827] text-xs text-[#475569]">
                   {amountToFreeShipping === 0 ? (
                     <span className="font-bold text-[#0F766E]">
                       Complimentary express shipping unlocked from Gwalior Studio!
@@ -339,13 +371,13 @@ function CartDrawerContent({
                     <div
                       className="h-full bg-[#0F766E] transition-all duration-300"
                       style={{
-                        width: `${Math.min(100, (subtotal / FREE_SHIPPING_THRESHOLD) * 100)}%`,
+                        width: `${Math.min(100, (subtotal / freeShippingThreshold) * 100)}%`,
                       }}
                     />
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto px-6 py-5 divide-y divide-[#E2E6EC]">
+                <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 divide-y divide-[#E2E6EC]">
                   {items.map((item) => {
                     const pricing = getEffectiveItemPricing(item);
                     return (
@@ -406,23 +438,23 @@ function CartDrawerContent({
                           )}
 
                           <div className="mt-3 flex items-center justify-between gap-2">
-                            <div className="inline-flex items-center border border-[#E2E6EC] rounded-md bg-white">
+                            <div className="inline-flex items-center border-2 border-[#111827]/25 rounded-lg bg-white overflow-hidden">
                               <button
                                 type="button"
                                 onClick={() => onUpdateQty(item.cartItemId, -1)}
                                 aria-label="Decrease quantity"
-                                className="w-7 h-7 flex items-center justify-center text-[#344054] hover:bg-[#F8F9FA] cursor-pointer"
+                                className="w-9 h-9 flex items-center justify-center text-[#344054] hover:bg-[#F8F9FA] cursor-pointer"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
-                              <span className="w-9 text-center font-mono text-xs font-medium text-[#101828] tabular-nums">
+                              <span className="w-9 text-center font-mono text-xs font-bold text-[#101828] tabular-nums">
                                 {item.quantity}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => onUpdateQty(item.cartItemId, 1)}
                                 aria-label="Increase quantity"
-                                className="w-7 h-7 flex items-center justify-center text-[#344054] hover:bg-[#F8F9FA] cursor-pointer"
+                                className="w-9 h-9 flex items-center justify-center text-[#344054] hover:bg-[#F8F9FA] cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
@@ -445,7 +477,7 @@ function CartDrawerContent({
                   })}
                 </div>
 
-                <div className="px-6 py-5 border-t-2 border-[#111827] bg-white space-y-4">
+                <div className="px-4 sm:px-6 py-4 sm:py-5 border-t-2 border-[#111827] bg-white space-y-4">
                   <label className="flex items-center justify-between gap-3 cursor-pointer text-xs">
                     <span className="flex items-center gap-2 text-[#111827] font-bold">
                       <input
@@ -574,7 +606,7 @@ function CartDrawerContent({
             onSubmit={handleCheckoutSubmit}
             className="flex-1 flex flex-col overflow-y-auto"
           >
-            <div className="flex-1 px-6 py-5 space-y-5">
+            <div className="flex-1 px-4 sm:px-6 py-4 sm:py-5 space-y-5">
               <div>
                 <h3 className="text-sm font-semibold text-[#101828] mb-3">
                   Shipping Address
@@ -631,7 +663,7 @@ function CartDrawerContent({
                       className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#E2E6EC] rounded-lg text-[#101828] focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label
                         htmlFor="co-city"
@@ -673,58 +705,91 @@ function CartDrawerContent({
 
               <div className="pt-4 border-t border-[#E2E6EC]">
                 <h3 className="text-sm font-semibold text-[#101828] mb-3">
-                  Payment Method
+                  Payment Method (Zero Gateway Fees)
                 </h3>
                 <div className="grid grid-cols-1 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setPaymentMethod('upi-card')}
-                    className={`flex items-center justify-between p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
-                      paymentMethod === 'upi-card'
-                        ? 'border-[#1D4ED8] bg-[#1D4ED8]/5'
+                    onClick={() => {
+                      setPaymentMethod('upi');
+                      setFormError('');
+                    }}
+                    className={`flex items-center justify-between p-3.5 rounded-xl border-2 text-left transition-colors cursor-pointer ${
+                      paymentMethod === 'upi'
+                        ? 'border-[#0F766E] bg-[#0F766E]/5'
                         : 'border-[#E2E6EC] bg-white hover:border-[#101828]'
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <CreditCard className="w-5 h-5 text-[#1D4ED8]" />
+                      <QrCode className="w-5 h-5 text-[#0F766E] shrink-0" />
                       <div>
                         <p className="text-sm font-semibold text-[#101828]">
-                          UPI / Card / NetBanking
+                          Direct UPI QR (0% Fee — Scan &amp; Pay)
                         </p>
-                        <p className="text-xs text-[#475467]">Instant order confirmation</p>
+                        <p className="text-xs text-[#475467]">
+                          Pay straight to shop UPI &amp; submit 12-digit UTR for approval
+                        </p>
                       </div>
                     </div>
-                    <span className="font-mono text-xs font-semibold text-[#101828] tabular-nums">
+                    <span className="font-mono text-xs font-semibold text-[#101828] tabular-nums shrink-0">
                       {formatINR(total)}
                     </span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => setPaymentMethod('cod')}
-                    className={`flex items-center justify-between p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                    onClick={() => {
+                      setPaymentMethod('cod');
+                      setFormError('');
+                    }}
+                    className={`flex items-center justify-between p-3.5 rounded-xl border-2 text-left transition-colors cursor-pointer ${
                       paymentMethod === 'cod'
-                        ? 'border-[#1D4ED8] bg-[#1D4ED8]/5'
+                        ? 'border-[#172554] bg-[#172554]/5'
                         : 'border-[#E2E6EC] bg-white hover:border-[#101828]'
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <Banknote className="w-5 h-5 text-[#101828]" />
+                      <Banknote className="w-5 h-5 text-[#101828] shrink-0" />
                       <div>
                         <p className="text-sm font-semibold text-[#101828]">
                           Cash on Delivery (COD)
                         </p>
                         <p className="text-xs text-[#475467]">
-                          Pay at your doorstep on delivery
+                          Pay cash or UPI at your doorstep on delivery
                         </p>
                       </div>
                     </div>
-                    <span className="font-mono text-xs font-semibold text-[#101828] tabular-nums">
+                    <span className="font-mono text-xs font-semibold text-[#101828] tabular-nums shrink-0">
                       {formatINR(total)}
                     </span>
                   </button>
                 </div>
+
+                {paymentMethod === 'upi' && (
+                  <UpiQrPaymentBox
+                    upiConfig={designConfig.upi}
+                    amount={total}
+                    orderRef={draftOrderId}
+                    utrValue={upiUtr}
+                    onChangeUtr={(next) => {
+                      setUpiUtr(next);
+                      if (formError) setFormError('');
+                    }}
+                    proofImage={upiProofImage}
+                    onChangeProofImage={setUpiProofImage}
+                  />
+                )}
               </div>
+
+              {checkoutPaused && (
+                <div className="p-3.5 rounded-xl bg-[#FEF3C7] border-2 border-[#B45309] text-xs text-[#78350F] flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#B45309]" />
+                  <div>
+                    <p className="font-bold">Shop Currently Closed</p>
+                    <p className="mt-0.5 leading-relaxed">{designConfig.closedNotice}</p>
+                  </div>
+                </div>
+              )}
 
               {formError && (
                 <p className="text-xs font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3 py-2">
@@ -733,8 +798,8 @@ function CartDrawerContent({
               )}
             </div>
 
-            <div className="px-6 py-5 border-t border-[#E2E6EC] bg-[#F8F9FA] space-y-3">
-              <div className="flex items-center justify-between text-xs text-[#475467]">
+            <div className="px-4 sm:px-6 py-4 sm:py-5 border-t border-[#E2E6EC] bg-[#F8F9FA] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#475467]">
                 <span>Taxable Value: {formatINR(taxableValue)}</span>
                 <span>GST (12% incl.): {formatINR(gstAmount)}</span>
               </div>
@@ -748,9 +813,14 @@ function CartDrawerContent({
               </div>
               <button
                 type="submit"
-                className="tactile-btn w-full py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer"
+                disabled={checkoutPaused}
+                className="tactile-btn w-full min-h-[46px] py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Place Order · {formatINR(total)}
+                {checkoutPaused
+                  ? 'Orders Paused While Shop Is Closed'
+                  : paymentMethod === 'upi'
+                    ? `Submit UTR & Place Order · ${formatINR(total)}`
+                    : `Place COD Order · ${formatINR(total)}`}
               </button>
             </div>
           </form>
@@ -758,7 +828,7 @@ function CartDrawerContent({
 
         {/* STEP 3: ORDER CONFIRMED RECEIPT */}
         {step === 'confirmed' && confirmedOrder && (
-          <div className="flex-1 overflow-y-auto px-6 py-8 flex flex-col justify-between">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col justify-between">
             <div className="space-y-6">
               <div>
                 <CheckCircle2 className="w-10 h-10 text-[#0F766E] mb-3" />
@@ -769,22 +839,32 @@ function CartDrawerContent({
                   Thank you, {confirmedOrder.customer.fullName}.
                 </h3>
                 <p className="mt-2 text-sm text-[#475467] leading-relaxed">
-                  Your {storeName ? `${storeName} ` : ''}order is in our Gwalior studio queue.
-                  Estimated delivery by{' '}
-                  <strong className="text-[#101828]">
-                    {confirmedOrder.estimatedDelivery}
-                  </strong>
-                  .
+                  {confirmedOrder.paymentMethod === 'cod' ? (
+                    <>
+                      Your {storeName ? `${storeName} ` : ''}order is in our Gwalior shop queue.
+                      Estimated delivery by{' '}
+                      <strong className="text-[#101828]">
+                        {confirmedOrder.estimatedDelivery}
+                      </strong>
+                      .
+                    </>
+                  ) : (
+                    <>
+                      Your order and UTR <strong className="font-mono text-[#101828]">{confirmedOrder.upiUtr}</strong> have been logged. As soon as we confirm the credit in our bank app, your status updates to <strong>Payment Approved</strong> and moves straight to packing.
+                    </>
+                  )}
                 </p>
               </div>
 
               <div className="bg-white border-2 border-[#111827] rounded-xl p-4 space-y-3 text-sm">
-                <div className="flex justify-between text-xs text-[#475467] pb-2 border-b border-[#E2E6EC]">
+                <div className="flex justify-between gap-2 text-xs text-[#475467] pb-2 border-b border-[#E2E6EC]">
                   <span>Payment</span>
-                  <span className="font-medium text-[#101828]">
+                  <span className="font-semibold text-[#101828] text-right">
                     {confirmedOrder.paymentMethod === 'cod'
                       ? 'Cash on Delivery'
-                      : 'Paid via UPI / Card'}
+                      : `Direct UPI · Pending Verification${
+                          confirmedOrder.upiUtr ? ` (UTR ${confirmedOrder.upiUtr})` : ''
+                        }`}
                   </span>
                 </div>
                 {confirmedOrder.items.map((it, idx) => (
@@ -804,7 +884,11 @@ function CartDrawerContent({
                   </div>
                 ))}
                 <div className="pt-2 border-t border-[#E2E6EC] flex justify-between font-semibold text-[#101828]">
-                  <span>Total Paid (Incl. GST)</span>
+                  <span>
+                    {confirmedOrder.paymentMethod === 'cod'
+                      ? 'Total Due on Delivery (Incl. GST)'
+                      : 'Total Sent via UPI (Incl. GST)'}
+                  </span>
                   <span className="font-mono tabular-nums">
                     {formatINR(confirmedOrder.total)}
                   </span>
@@ -866,6 +950,7 @@ export default function CartCheckoutDrawer({
   storeName,
   items,
   savedProfile,
+  designConfig,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -883,6 +968,7 @@ export default function CartCheckoutDrawer({
           storeName={storeName}
           items={items}
           savedProfile={savedProfile}
+          designConfig={designConfig}
           onClose={onClose}
           onUpdateQty={onUpdateQty}
           onRemoveItem={onRemoveItem}

@@ -11,7 +11,6 @@ import {
   Sparkles,
   Clock,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
 import {
   STORE_THEMES,
   type Department,
@@ -141,48 +140,55 @@ export function SaleBannerCarousel({ banners }: { banners: PromoBanner[] }) {
       onMouseLeave={() => setPaused(false)}
     >
       <div
-        className="relative rounded-2xl border-2 border-[#111827] shadow-[6px_6px_0px_#111827] overflow-hidden text-[#F7F5EE] transition-colors duration-300"
+        className="relative rounded-2xl border-2 border-[#111827] shadow-[6px_6px_0px_#111827] overflow-hidden text-[#F7F5EE] transition-colors duration-200"
         style={{ backgroundColor: current.accentBg || '#172554' }}
       >
-        <div className="px-6 sm:px-10 py-7 sm:py-9 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={current.id}
-              initial={{ opacity: 0, x: 14 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -14 }}
-              transition={{ duration: 0.22 }}
-              className="max-w-2xl"
-            >
+        <div className="px-4 sm:px-8 lg:px-10 py-6 sm:py-8 lg:py-9 flex flex-col lg:flex-row lg:items-center justify-between gap-5 sm:gap-6">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5 max-w-3xl min-w-0">
+            {current.imageDataUrl && (
+              <div className="w-full sm:w-44 h-36 sm:h-32 rounded-xl border-2 border-[#111827] overflow-hidden bg-white shrink-0 shadow-[4px_4px_0px_#111827]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={current.imageDataUrl}
+                  alt={current.headline}
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            )}
+
+            <div key={current.id} className="min-w-0">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#D9F238] text-[#111827] border-2 border-[#111827] rounded-md text-[11px] font-mono font-extrabold uppercase tracking-wider">
-                <Tag className="w-3 h-3" />
+                <Tag className="w-3 h-3 shrink-0" />
                 <span>{current.badgeText}</span>
               </div>
-              <h2 className="mt-3 font-display text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-[1.08] [text-wrap:balance]">
+              <h2 className="mt-3 font-display text-xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-[1.1] [text-wrap:balance]">
                 {current.headline}
               </h2>
-              <p className="mt-2.5 text-sm sm:text-base text-[#E2E8F0] leading-relaxed max-w-[58ch]">
+              <p className="mt-2 text-sm sm:text-base text-[#E2E8F0] leading-relaxed max-w-[54ch]">
                 {current.subtext}
               </p>
-            </motion.div>
-          </AnimatePresence>
+            </div>
+          </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-3 shrink-0">
             <Link
               href={targetRoute}
-              className="tactile-btn-lime inline-flex items-center gap-2 px-6 py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] hover:bg-white rounded-full whitespace-nowrap"
+              className="tactile-btn-lime inline-flex items-center justify-center gap-2 min-h-[44px] px-5 sm:px-6 py-2.5 sm:py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] hover:bg-white rounded-full whitespace-nowrap"
             >
               <span>{current.ctaLabel}</span>
-              <ArrowUpRight className="w-4 h-4 stroke-[2.5]" />
+              <ArrowUpRight className="w-4 h-4 stroke-[2.5] shrink-0" />
             </Link>
 
             {safeLength > 1 && (
-              <div className="inline-flex items-center gap-1.5 ml-1">
+              <div className="inline-flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setIndex((prev) => (prev - 1 + safeLength) % safeLength)}
                   aria-label="Previous offer banner"
-                  className="w-9 h-9 rounded-full bg-white/15 hover:bg-[#D9F238] hover:text-[#111827] border-2 border-white/30 hover:border-[#111827] flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-10 h-10 rounded-full bg-white/15 hover:bg-[#D9F238] hover:text-[#111827] border-2 border-white/30 hover:border-[#111827] flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -190,7 +196,7 @@ export function SaleBannerCarousel({ banners }: { banners: PromoBanner[] }) {
                   type="button"
                   onClick={() => setIndex((prev) => (prev + 1) % safeLength)}
                   aria-label="Next offer banner"
-                  className="w-9 h-9 rounded-full bg-white/15 hover:bg-[#D9F238] hover:text-[#111827] border-2 border-white/30 hover:border-[#111827] flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-10 h-10 rounded-full bg-white/15 hover:bg-[#D9F238] hover:text-[#111827] border-2 border-white/30 hover:border-[#111827] flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -260,38 +266,29 @@ export function StoreBigHoardingCarousel({
         className="rounded-2xl border-2 border-[#111827] shadow-[5px_5px_0px_#111827] text-[#F7F5EE] overflow-hidden transition-colors duration-300"
         style={{ backgroundColor: current.accentBg || '#172554' }}
       >
-        <div className="px-5 sm:px-8 py-6 sm:py-7 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={current.id}
-              initial={{ opacity: 0, x: 12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -12 }}
-              transition={{ duration: 0.2 }}
-              className="max-w-2xl"
-            >
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#D9F238]">
-                  {current.eyebrow}
-                </span>
-                {current.countdownHours > 0 && (
-                  <LiveCountdownClock key={current.id} hours={current.countdownHours} />
-                )}
-              </div>
-              <h2 className="mt-2.5 font-display text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight [text-wrap:balance]">
-                {current.headline}
-              </h2>
-              <p className="mt-1.5 text-sm text-[#E2E8F0] leading-relaxed max-w-[58ch]">
-                {current.subtext}
-              </p>
-            </motion.div>
-          </AnimatePresence>
+        <div className="px-4 sm:px-8 py-5 sm:py-7 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5">
+          <div key={current.id} className="max-w-2xl min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#D9F238]">
+                {current.eyebrow}
+              </span>
+              {current.countdownHours > 0 && (
+                <LiveCountdownClock key={current.id} hours={current.countdownHours} />
+              )}
+            </div>
+            <h2 className="mt-2 font-display text-xl sm:text-3xl font-extrabold tracking-tight leading-tight [text-wrap:balance]">
+              {current.headline}
+            </h2>
+            <p className="mt-1.5 text-sm text-[#E2E8F0] leading-relaxed max-w-[58ch]">
+              {current.subtext}
+            </p>
+          </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => onAction(current)}
-              className="tactile-btn-lime inline-flex items-center gap-2 px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] hover:bg-white rounded-full whitespace-nowrap cursor-pointer"
+              className="tactile-btn-lime inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] hover:bg-white rounded-full whitespace-nowrap cursor-pointer"
             >
               <span>{current.ctaLabel}</span>
               <ArrowUpRight className="w-4 h-4 stroke-[2.5]" />
@@ -303,7 +300,7 @@ export function StoreBigHoardingCarousel({
                   type="button"
                   onClick={() => setIndex((prev) => (prev - 1 + count) % count)}
                   aria-label="Previous store hoarding"
-                  className="w-9 h-9 rounded-full bg-white/15 hover:bg-[#D9F238] hover:text-[#111827] border-2 border-white/30 hover:border-[#111827] flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-10 h-10 rounded-full bg-white/15 hover:bg-[#D9F238] hover:text-[#111827] border-2 border-white/30 hover:border-[#111827] flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -311,7 +308,7 @@ export function StoreBigHoardingCarousel({
                   type="button"
                   onClick={() => setIndex((prev) => (prev + 1) % count)}
                   aria-label="Next store hoarding"
-                  className="w-9 h-9 rounded-full bg-white/15 hover:bg-[#D9F238] hover:text-[#111827] border-2 border-white/30 hover:border-[#111827] flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-10 h-10 rounded-full bg-white/15 hover:bg-[#D9F238] hover:text-[#111827] border-2 border-white/30 hover:border-[#111827] flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>

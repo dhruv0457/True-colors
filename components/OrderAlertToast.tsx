@@ -38,7 +38,7 @@ export default function OrderAlertToast({
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 w-[calc(100vw-2.5rem)] max-w-[390px] bg-[#F7F5EE] border-2 border-[#111827] rounded-2xl shadow-[6px_6px_0px_#111827] p-4"
+          className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:bottom-5 z-50 sm:w-[390px] bg-[#F7F5EE] border-2 border-[#111827] rounded-2xl shadow-[6px_6px_0px_#111827] p-4"
         >
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-full bg-[#D9F238] border-2 border-[#111827] text-[#111827] flex items-center justify-center shrink-0 mt-0.5">

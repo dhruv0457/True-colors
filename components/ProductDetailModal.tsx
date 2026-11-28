@@ -244,34 +244,34 @@ function ProductDetailModalContent({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/70 backdrop-blur-xs p-0 sm:p-4 lg:p-6 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/75 p-0 sm:p-4 lg:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pdp-modal-title"
       onClick={onClose}
     >
       <motion.div
-        initial={{ opacity: 0, y: 16, scale: 0.98 }}
+        initial={{ opacity: 0, y: 14, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 12, scale: 0.98 }}
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        exit={{ opacity: 0, y: 10, scale: 0.98 }}
+        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[1140px] max-h-[100dvh] sm:max-h-[92vh] bg-[#F7F5EE] sm:rounded-2xl border-2 border-[#111827] shadow-[8px_8px_0px_#111827] overflow-hidden flex flex-col"
+        className="relative w-full max-w-[1140px] h-[100dvh] sm:h-auto sm:max-h-[92vh] bg-[#F7F5EE] sm:rounded-2xl border-0 sm:border-2 border-[#111827] sm:shadow-[8px_8px_0px_#111827] overflow-hidden flex flex-col"
       >
         {/* Top Modal Bar */}
-        <div className="flex items-center justify-between px-5 sm:px-7 py-4 border-b-2 border-[#111827] bg-white shrink-0">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#475569] truncate">
-            <span>{product.departmentLabel}</span>
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-7 py-3.5 sm:py-4 border-b-2 border-[#111827] bg-white shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider text-[#475569] truncate min-w-0">
+            <span className="truncate">{product.departmentLabel}</span>
             <span aria-hidden="true">/</span>
-            <span>{product.subcategory}</span>
-            <span aria-hidden="true">/</span>
-            <span className="font-mono text-[#111827]">{product.sku}</span>
+            <span className="truncate">{product.subcategory}</span>
+            <span className="hidden sm:inline" aria-hidden="true">/</span>
+            <span className="hidden sm:inline font-mono text-[#111827] shrink-0">{product.sku}</span>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close product details"
-            className="w-9 h-9 rounded-full border-2 border-[#111827] bg-[#F7F5EE] flex items-center justify-center text-[#111827] hover:bg-[#D9F238] transition-colors cursor-pointer shrink-0"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-full border-2 border-[#111827] bg-[#F7F5EE] flex items-center justify-center text-[#111827] hover:bg-[#D9F238] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -279,7 +279,7 @@ function ProductDetailModalContent({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 p-5 sm:p-7 lg:p-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 p-4 sm:p-7 lg:p-8">
             {/* Left Gallery & Live Customizer Preview */}
             <div className="lg:col-span-6 lg:sticky lg:top-6 self-start space-y-4">
               {product.customizable && enableCustomization && viewMode === 'preview' ? (
@@ -463,7 +463,7 @@ function ProductDetailModalContent({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {slabs.map((slab) => {
                       const slabUnit = Math.round(
                         baseUnitPrice * (1 - slab.discountPercent / 100)
@@ -787,20 +787,20 @@ function ProductDetailModalContent({
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-3">
                       <button
                         type="button"
                         onClick={handleAdd}
-                        className="tactile-btn flex-1 min-w-[180px] h-11 px-5 inline-flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full whitespace-nowrap cursor-pointer"
+                        className="tactile-btn sm:flex-1 sm:min-w-[180px] min-h-[46px] px-5 inline-flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer"
                       >
                         {addedFeedback ? (
                           <>
-                            <Check className="w-4 h-4" />
+                            <Check className="w-4 h-4 shrink-0" />
                             <span>Added to Store Cart</span>
                           </>
                         ) : (
                           <>
-                            <ShoppingBag className="w-4 h-4" />
+                            <ShoppingBag className="w-4 h-4 shrink-0" />
                             <span>Add to Cart · {formatINR(bulk.totalPrice)}</span>
                           </>
                         )}
@@ -809,7 +809,7 @@ function ProductDetailModalContent({
                       <button
                         type="button"
                         onClick={handleDirectBuy}
-                        className="tactile-btn-lime h-11 px-6 text-xs font-bold uppercase tracking-wider text-[#111827] bg-[#D9F238] hover:bg-[#E5D4FF] rounded-full whitespace-nowrap shrink-0 cursor-pointer"
+                        className="tactile-btn-lime min-h-[46px] px-6 text-xs font-bold uppercase tracking-wider text-[#111827] bg-[#D9F238] hover:bg-[#E5D4FF] rounded-full whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         Buy Now
                       </button>
