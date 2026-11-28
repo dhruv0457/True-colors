@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import {
@@ -12,15 +12,12 @@ import {
   UserCheck,
   ShieldCheck,
   Truck,
-  Calculator,
-  Sparkles,
   MapPin,
   Phone,
   Mail,
   Clock,
   Star,
   CheckCircle2,
-  Award,
   Camera,
   Search,
   X,
@@ -28,18 +25,26 @@ import {
   TrendingUp,
   AlertTriangle,
 } from 'lucide-react';
-import { motion, MotionConfig } from 'motion/react';
 import SafeProductImage from './SafeProductImage';
 import OrderNotificationBell from './OrderNotificationBell';
 import type { OrderNotification } from './OrderAlertToast';
 import type { LegalTabId } from './LegalPolicyModal';
-import FaqSection from './FaqSection';
 import {
   LiveSaleTicker,
   SaleBannerCarousel,
   MidSectionPromoBar,
 } from './PromoStripAndCarousel';
 
+const WhyTrueColorsSection = dynamic(() => import('./WhyTrueColorsSection'), {
+  ssr: false,
+  loading: () => <WhySectionSkeleton />,
+});
+const FaqSection = dynamic(() => import('./FaqSection'), {
+  ssr: false,
+  loading: () => (
+    <div className="max-w-[1360px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-14 min-h-[360px]" />
+  ),
+});
 const UnifiedLoginModal = dynamic(() => import('./UnifiedLoginModal'), {
   ssr: false,
 });
@@ -85,6 +90,35 @@ import {
   syncOrderStatusChangeNotifications,
   type UnifiedCustomerProfile,
 } from '@/lib/store-client';
+import { scheduleIdleTask, useDebouncedValue } from '@/lib/use-debounced-value';
+
+function WhySectionSkeleton() {
+  return (
+    <div
+      aria-hidden="true"
+      className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center min-h-[460px]"
+    >
+      <div className="lg:col-span-6 space-y-5">
+        <div className="space-y-3">
+          <div className="h-3 w-48 rounded bg-[#111827]/10" />
+          <div className="h-9 w-3/4 rounded-lg bg-[#111827]/10" />
+          <div className="h-4 w-full rounded bg-[#111827]/10" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+          {[0, 1, 2, 3].map((idx) => (
+            <div
+              key={idx}
+              className="h-32 rounded-2xl border-2 border-[#111827]/15 bg-white/70"
+            />
+          ))}
+        </div>
+      </div>
+      <div className="lg:col-span-6">
+        <div className="h-[380px] rounded-2xl border-2 border-[#111827]/15 bg-white/70" />
+      </div>
+    </div>
+  );
+}
 
 interface PopularCategoryShortcut {
   id: string;
@@ -145,60 +179,6 @@ const POPULAR_SEARCH_CATEGORIES: PopularCategoryShortcut[] = [
     matchSubcategory: 'Custom Personalized Gift',
   },
 ];
-
-const WHY_TRUE_COLORS_ITEMS = [
-  {
-    id: 'gst',
-    icon: ShieldCheck,
-    iconColor: '#0F766E',
-    title: 'Proper GST Tax Bills',
-    body: 'Every order comes with a valid MP GSTIN bill so your office, school, or coaching centre can claim ITC easily.',
-  },
-  {
-    id: 'delivery',
-    icon: Truck,
-    iconColor: '#1E40AF',
-    title: 'Quick Gwalior & All-India Dispatch',
-    body: 'Orders placed before 4 PM leave our City Centre counter quickly, with free shipping on eligible cart totals.',
-  },
-  {
-    id: 'tier',
-    icon: Calculator,
-    iconColor: '#701A75',
-    title: 'Clear Wholesale Slab Rates',
-    body: 'See the exact per-ream or per-piece price drop before you add to cart — no haggling or hidden charges.',
-  },
-  {
-    id: 'quality',
-    icon: Award,
-    iconColor: '#CA8A04',
-    title: 'Checked Before Packing',
-    body: 'We check paper GSM, print sharpness, and gift wrapping by hand at our Gwalior shop before sealing the box.',
-  },
-] as const;
-
-const REVEAL_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
-
-const WHY_GRID_VARIANTS = {
-  hidden: {},
-  visible: {
-    transition: {
-      staggerChildren: 0.09,
-    },
-  },
-};
-
-const WHY_CARD_VARIANTS = {
-  hidden: { opacity: 0, y: 20 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: {
-      duration: 0.36,
-      ease: REVEAL_EASE,
-    },
-  },
-};
 
 const STORE_PORTAL_CARDS: {
   key: Department;
@@ -280,13 +260,19 @@ export default function LandingPageApp() {
 
   // Global cross-department search state (Stationery, Print Studio, Gifts)
   const [globalQuery, setGlobalQuery] = useState('');
-  const deferredGlobalQuery = useDeferredValue(globalQuery);
+  const debouncedGlobalQuery = useDebouncedValue(globalQuery, 180);
   const [globalDeptFilter, setGlobalDeptFilter] = useState<'all' | Department>('all');
   const [searchFocused, setSearchFocused] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Viewport-gated lazy mounting for below-the-fold heavy sections (Why True Colors & FAQ)
+  const [whySectionVisible, setWhySectionVisible] = useState(false);
+  const [faqSectionVisible, setFaqSectionVisible] = useState(false);
+  const whySentinelRef = useRef<HTMLElement | null>(null);
+  const faqSentinelRef = useRef<HTMLDivElement | null>(null);
 
   // Hydrate fast synchronous settings immediately via microtask, then decrypt orders & profile off the critical paint path
   useEffect(() => {
@@ -319,9 +305,9 @@ export default function LandingPageApp() {
       setAllStoreOrders(loadedOrders);
     };
 
-    const timerId = window.setTimeout(() => {
+    const cancelIdle = scheduleIdleTask(() => {
       void hydrateEncrypted();
-    }, 16);
+    }, 600);
 
     const watchedOrderKeys = new Set([
       getStoreOrdersKey('stationery'),
@@ -358,9 +344,42 @@ export default function LandingPageApp() {
     window.addEventListener('storage', onStorage);
     return () => {
       active = false;
-      window.clearTimeout(timerId);
+      cancelIdle();
       window.removeEventListener('storage', onStorage);
     };
+  }, []);
+
+  // Lazy-mount WhyTrueColorsSection & FaqSection only as the user approaches them
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (typeof IntersectionObserver === 'undefined') {
+      const fallback = globalThis.setTimeout(() => {
+        setWhySectionVisible(true);
+        setFaqSectionVisible(true);
+      }, 250);
+      return () => globalThis.clearTimeout(fallback);
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          if (entry.target === whySentinelRef.current) {
+            setWhySectionVisible(true);
+            observer.unobserve(entry.target);
+          } else if (entry.target === faqSentinelRef.current) {
+            setFaqSectionVisible(true);
+            observer.unobserve(entry.target);
+          }
+        }
+      },
+      { rootMargin: '280px 0px' }
+    );
+
+    if (whySentinelRef.current) observer.observe(whySentinelRef.current);
+    if (faqSentinelRef.current) observer.observe(faqSentinelRef.current);
+
+    return () => observer.disconnect();
   }, []);
 
   // Close global search dropdown on outside click or Escape
@@ -404,17 +423,30 @@ export default function LandingPageApp() {
     saveRecentSearches([]);
   };
 
-  // Real-time cross-department product search across Stationery, Print Studio & Gifts
+  // Pre-indexed lowercase search strings (computed once per catalog change, never per keystroke)
+  const indexedCatalog = useMemo(
+    () =>
+      catalog.map((p) => {
+        const specsText = p.specs.map((s) => `${s.label} ${s.value}`).join(' ');
+        return {
+          product: p,
+          haystack:
+            `${p.name} ${p.sku} ${p.departmentLabel} ${p.subcategory} ${p.shortDescription} ${p.description} ${specsText}`.toLowerCase(),
+        };
+      }),
+    [catalog]
+  );
+
+  // Debounced cross-department product search across Stationery, Print Studio & Gifts
   const globalSearchMatches = useMemo(() => {
-    const q = deferredGlobalQuery.trim().toLowerCase();
+    const q = debouncedGlobalQuery.trim().toLowerCase();
     if (!q) return [];
-    return catalog.filter((p) => {
-      const specsText = p.specs.map((s) => `${s.label} ${s.value}`).join(' ');
-      const haystack =
-        `${p.name} ${p.sku} ${p.departmentLabel} ${p.subcategory} ${p.shortDescription} ${p.description} ${specsText}`.toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [catalog, deferredGlobalQuery]);
+    const matched: Product[] = [];
+    for (const entry of indexedCatalog) {
+      if (entry.haystack.includes(q)) matched.push(entry.product);
+    }
+    return matched;
+  }, [indexedCatalog, debouncedGlobalQuery]);
 
   const filteredGlobalResults = useMemo(() => {
     if (globalDeptFilter === 'all') return globalSearchMatches;
@@ -516,8 +548,7 @@ export default function LandingPageApp() {
   };
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#F7F5EE] text-[#111827] flex flex-col">
+    <div className="min-h-screen bg-[#F7F5EE] text-[#111827] flex flex-col">
         {/* Live Shop Closed Notice Bar (controlled from /shopkeeper Store Designer) */}
         {!design.shopOpen && (
           <div
@@ -1190,13 +1221,7 @@ export default function LandingPageApp() {
 
       {/* Three Completely Separate, Personalized Store Portals */}
       <section id="stores" className="max-w-[1360px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-12 lg:py-16">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
-          transition={{ duration: 0.45, ease: REVEAL_EASE }}
-          className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10"
-        >
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
           <div className="max-w-2xl">
             <p className="text-xs font-mono font-bold uppercase tracking-[0.16em] text-[#0F766E]">
               Pick a Section
@@ -1212,25 +1237,16 @@ export default function LandingPageApp() {
           <div className="px-4 py-2.5 bg-white border-2 border-[#111827] rounded-xl shadow-[3px_3px_0px_#111827] text-xs font-bold text-[#111827] shrink-0">
             <span className="text-[#0F766E]">Separate Carts</span> · One Saved Address
           </div>
-        </motion.div>
+        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-7">
-          {STORE_PORTAL_CARDS.map((card, idx) => {
+          {STORE_PORTAL_CARDS.map((card) => {
             const theme = STORE_THEMES[card.key];
             const startPrice = storeStartingPrices[card.key];
             return (
-              <motion.article
+              <article
                 key={card.key}
-                initial={{ opacity: 0, y: 28 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.15 }}
-                transition={{
-                  duration: 0.5,
-                  delay: idx * 0.1,
-                  ease: REVEAL_EASE,
-                }}
-                whileHover={{ y: -4 }}
-                className="group bg-white border-2 border-[#111827] rounded-2xl shadow-[6px_6px_0px_#111827] overflow-hidden flex flex-col justify-between"
+                className="group bg-white border-2 border-[#111827] rounded-2xl shadow-[6px_6px_0px_#111827] overflow-hidden flex flex-col justify-between transition-transform duration-200 hover:-translate-y-1"
               >
                 <div>
                   <div
@@ -1294,7 +1310,7 @@ export default function LandingPageApp() {
                     <ArrowUpRight className="w-4 h-4 stroke-[2.5]" />
                   </Link>
                 </div>
-              </motion.article>
+              </article>
             );
           })}
         </div>
@@ -1309,154 +1325,17 @@ export default function LandingPageApp() {
         tone="lime"
       />
 
-      {/* Why True Colors — Staggered Entrance + Hover Scale-Up Grid */}
+      {/* Why True Colors — Lazy-Loaded Staggered Entrance + Hover Scale-Up Grid */}
       <section
         id="bulk-value"
+        ref={whySentinelRef}
         className="max-w-[1360px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-14 lg:py-18 [content-visibility:auto] [contain-intrinsic-size:1px_560px]"
       >
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-6 space-y-5">
-            <motion.div
-              initial={{ opacity: 0, y: 18 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.4, ease: REVEAL_EASE }}
-              className="space-y-4"
-            >
-              <p className="text-xs font-mono font-bold uppercase tracking-[0.16em] text-[#1E40AF]">
-                Why Shop at True Colors · Direct Gwalior Rates
-              </p>
-              <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-[#111827] [text-wrap:balance]">
-                Save More When You Buy in Bundles
-              </h2>
-              <p className="text-sm sm:text-base text-[#4B5563] leading-relaxed">
-                Running a coaching class in Lashkar, a school office, or a local business?
-                Our bulk calculator shows the exact per-ream price drop right on the product
-                page — up to {design.bulkOfferPercent}% off on bigger orders.
-              </p>
-            </motion.div>
-
-            <motion.div
-              variants={WHY_GRID_VARIANTS}
-              initial="hidden"
-              whileInView="visible"
-              viewport={{ once: true, amount: 0.15 }}
-              className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2"
-            >
-              {WHY_TRUE_COLORS_ITEMS.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <motion.article
-                    key={item.id}
-                    variants={WHY_CARD_VARIANTS}
-                    whileHover={{ scale: 1.03, y: -3 }}
-                    transition={{ duration: 0.2, ease: REVEAL_EASE }}
-                    className="bg-white border-2 border-[#111827] rounded-2xl p-4 shadow-[4px_4px_0px_#111827] will-change-transform"
-                  >
-                    <Icon className="w-5 h-5 mb-2" style={{ color: item.iconColor }} />
-                    <h3 className="font-display text-base font-extrabold text-[#111827]">
-                      {item.title}
-                    </h3>
-                    <p className="text-xs text-[#4B5563] mt-1 leading-relaxed">
-                      {item.body}
-                    </p>
-                  </motion.article>
-                );
-              })}
-            </motion.div>
-          </div>
-
-          {/* Interactive Comparison Card: 500 vs 2,000 vs 5,000 Sheets */}
-          <motion.div
-            initial={{ opacity: 0, y: 28 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.15 }}
-            transition={{ duration: 0.55, delay: 0.12, ease: REVEAL_EASE }}
-            className="lg:col-span-6"
-          >
-            <div className="bg-white border-2 border-[#111827] rounded-2xl shadow-[8px_8px_0px_#111827] overflow-hidden">
-              <div className="px-6 py-4 bg-[#172554] text-[#F7F5EE] border-b-2 border-[#111827] flex items-center justify-between">
-                <div>
-                  <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#D9F238]">
-                    Live Example · 75 GSM Bright A4 Copier Paper
-                  </p>
-                  <h3 className="font-display text-xl font-extrabold mt-0.5">
-                    Smart Bulk Slab Breakdown
-                  </h3>
-                </div>
-                <Sparkles className="w-6 h-6 text-[#D9F238]" />
-              </div>
-
-              <div className="p-4 sm:p-6 space-y-3.5">
-                <div className="p-3.5 sm:p-4 rounded-xl border-2 border-[#E2E8F0] bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
-                  <div className="min-w-0">
-                    <p className="text-xs font-mono font-bold uppercase text-[#64748B]">
-                      Standard Pack
-                    </p>
-                    <p className="font-display text-base sm:text-lg font-extrabold text-[#111827]">
-                      1 Ream (500 Sheets)
-                    </p>
-                    <p className="text-xs text-[#4B5563]">Good for light home printing</p>
-                  </div>
-                  <div className="sm:text-right shrink-0">
-                    <p className="font-mono text-base sm:text-lg font-extrabold text-[#111827] tabular-nums">₹340</p>
-                    <p className="text-[11px] font-mono text-[#64748B] tabular-nums">₹340 / ream</p>
-                  </div>
-                </div>
-
-                <div className="p-3.5 sm:p-4 rounded-xl border-2 border-[#111827] bg-[#D9F238]/35 shadow-[3px_3px_0px_#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
-                  <div className="min-w-0">
-                    <span className="inline-block px-2 py-0.5 rounded bg-[#172554] text-[#D9F238] text-[10px] font-mono font-extrabold uppercase">
-                      Recommended Value · Save 10%
-                    </span>
-                    <p className="font-display text-base sm:text-lg font-extrabold text-[#111827] mt-1">
-                      5 Reams (2,500 Sheets)
-                    </p>
-                    <p className="text-xs text-[#111827] font-medium">
-                      Free express shipping unlocked + GST invoice
-                    </p>
-                  </div>
-                  <div className="sm:text-right shrink-0">
-                    <p className="font-mono text-base sm:text-lg font-extrabold text-[#0F766E] tabular-nums">₹1,530</p>
-                    <p className="text-[11px] font-mono font-bold text-[#0F766E] tabular-nums">
-                      ₹306 / ream · Save ₹170
-                    </p>
-                  </div>
-                </div>
-
-                <div className="p-3.5 sm:p-4 rounded-xl border-2 border-[#1E40AF] bg-[#EFF6FF] flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
-                  <div className="min-w-0">
-                    <span className="inline-block px-2 py-0.5 rounded bg-[#1E40AF] text-white text-[10px] font-mono font-extrabold uppercase">
-                      Institutional Box · Save up to {design.bulkOfferPercent}%
-                    </span>
-                    <p className="font-display text-base sm:text-lg font-extrabold text-[#111827] mt-1">
-                      10–25 Reams (5,000+ Sheets)
-                    </p>
-                    <p className="text-xs text-[#4B5563]">
-                      Best for schools, coaching centres &amp; offices
-                    </p>
-                  </div>
-                  <div className="sm:text-right shrink-0">
-                    <p className="font-mono text-base sm:text-lg font-extrabold text-[#1E40AF] tabular-nums">
-                      From ₹258/ream
-                    </p>
-                    <p className="text-[11px] font-mono font-bold text-[#1E40AF] tabular-nums">
-                      Up to ₹2,050 saved
-                    </p>
-                  </div>
-                </div>
-
-                <Link
-                  href="/stationery"
-                  className="tactile-btn w-full min-h-[44px] py-3 px-5 rounded-full bg-[#172554] hover:bg-[#1E40AF] text-[#F7F5EE] text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 mt-2 text-center"
-                >
-                  <span>Try Live Calculator in Stationery Store</span>
-                  <ArrowUpRight className="w-4 h-4 shrink-0" />
-                </Link>
-              </div>
-            </div>
-          </motion.div>
-        </div>
+        {whySectionVisible ? (
+          <WhyTrueColorsSection bulkOfferPercent={design.bulkOfferPercent} />
+        ) : (
+          <WhySectionSkeleton />
+        )}
       </section>
 
       {/* Between-Section Live Offer Strip #2 */}
@@ -1647,13 +1526,17 @@ export default function LandingPageApp() {
         </div>
       </section>
 
-      {/* Instant Collapsible FAQ */}
-      <FaqSection
-        bulkOfferPercent={design.bulkOfferPercent}
-        deliveryDaysLabel={design.deliveryDaysLabel}
-        deliveryDaysSubtext={design.deliveryDaysSubtext}
-        freeShippingAbove={design.freeShippingAbove}
-      />
+      {/* Lazy-Loaded Instant Collapsible FAQ */}
+      <div ref={faqSentinelRef} className="min-h-[260px]">
+        {faqSectionVisible && (
+          <FaqSection
+            bulkOfferPercent={design.bulkOfferPercent}
+            deliveryDaysLabel={design.deliveryDaysLabel}
+            deliveryDaysSubtext={design.deliveryDaysSubtext}
+            freeShippingAbove={design.freeShippingAbove}
+          />
+        )}
+      </div>
 
       {/* Public Landing Footer (Zero Shopkeeper Link) */}
       <footer className="bg-[#0F172A] text-[#E2E8F0] border-t-2 border-[#111827]">
@@ -1779,7 +1662,6 @@ export default function LandingPageApp() {
           onClose={() => setLegalModalOpen(false)}
         />
       )}
-      </div>
-    </MotionConfig>
+    </div>
   );
 }

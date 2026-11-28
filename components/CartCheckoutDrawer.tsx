@@ -12,8 +12,9 @@ import {
   QrCode,
   Banknote,
   ShoppingBag,
-  Sparkles,
   AlertTriangle,
+  ChevronDown,
+  Tag,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import SafeProductImage from './SafeProductImage';
@@ -33,6 +34,7 @@ import {
   type StorefrontDesignConfig,
 } from '@/lib/catalog';
 import type { UnifiedCustomerProfile } from '@/lib/store-client';
+import { isSafeRasterDataUrl, validateUtrNumber } from '@/lib/upi-validation';
 
 interface CartCheckoutDrawerProps {
   isOpen: boolean;
@@ -42,6 +44,7 @@ interface CartCheckoutDrawerProps {
   items: CartItem[];
   savedProfile?: Partial<UnifiedCustomerProfile> | null;
   designConfig?: StorefrontDesignConfig;
+  existingUtrs?: string[];
   onClose: () => void;
   onUpdateQty: (cartItemId: string, delta: number) => void;
   onRemoveItem: (cartItemId: string) => void;
@@ -83,13 +86,14 @@ function getEffectiveItemPricing(item: CartItem) {
   };
 }
 
-function CartDrawerContent({
+function CartModalContent({
   initialStep,
   storeKey,
   storeName,
   items,
   savedProfile,
   designConfig = DEFAULT_DESIGN_CONFIG,
+  existingUtrs = [],
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -100,6 +104,7 @@ function CartDrawerContent({
   const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>(
     items.length === 0 ? 'cart' : initialStep ?? 'cart'
   );
+  const [extrasOpen, setExtrasOpen] = useState(false);
   const [giftWrap, setGiftWrap] = useState(false);
   const [addGiftNote, setAddGiftNote] = useState(false);
   const [giftNoteText, setGiftNoteText] = useState('');
@@ -116,6 +121,7 @@ function CartDrawerContent({
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'cod'>('upi');
   const [draftOrderId] = useState<string>(() => generateOrderId(storeKey));
   const [upiUtr, setUpiUtr] = useState('');
+  const [upiConfirmed, setUpiConfirmed] = useState(false);
   const [upiProofImage, setUpiProofImage] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
@@ -144,17 +150,11 @@ function CartDrawerContent({
   const wrapCost = giftWrap && items.length > 0 ? GIFT_WRAP_FEE : 0;
   const total = Math.max(0, subtotal - discount + shipping + wrapCost);
   const amountToFreeShipping = Math.max(0, freeShippingThreshold - subtotal);
+  const totalItemCount = items.reduce((sum, i) => sum + i.quantity, 0);
 
   // Inclusive 12% GST breakdown for Indian tax invoice
   const taxableValue = Math.round(total / 1.12);
   const gstAmount = Math.max(0, total - taxableValue);
-
-  const headerAccent =
-    storeKey === 'printing'
-      ? 'bg-[#0F766E] text-[#F7F5EE]'
-      : storeKey === 'gifts'
-        ? 'bg-[#701A75] text-[#F7F5EE]'
-        : 'bg-[#D9F238] text-[#111827]';
 
   const handleApplyPromo = (e: React.FormEvent) => {
     e.preventDefault();
@@ -163,7 +163,7 @@ function CartDrawerContent({
       setAppliedPromo('WELCOME10');
       setPromoError('');
     } else {
-      setPromoError('Try code WELCOME10 for 10% off your order.');
+      setPromoError('Try code WELCOME10 for 10% off.');
     }
   };
 
@@ -177,7 +177,7 @@ function CartDrawerContent({
       return;
     }
     if (!fullName.trim() || !phone.trim() || !address.trim() || !city.trim() || !pinCode.trim()) {
-      setFormError('Please fill in all delivery fields to complete your order.');
+      setFormError('Please fill in all delivery fields to place your order.');
       return;
     }
     if (pinCode.trim().length < 5) {
@@ -185,16 +185,32 @@ function CartDrawerContent({
       return;
     }
 
-    const cleanUtr = upiUtr.replace(/\D/g, '');
-    if (paymentMethod === 'upi' && cleanUtr.length !== 12) {
-      setFormError(
-        'Please complete the UPI payment and enter your 12-digit UTR / UPI reference number.'
-      );
-      return;
+    const isUpi = paymentMethod === 'upi';
+    const utrCheck = validateUtrNumber(upiUtr, existingUtrs);
+    if (isUpi) {
+      if (!utrCheck.valid) {
+        setFormError(
+          utrCheck.error ||
+            'Please complete the UPI payment and enter a valid 12-digit UTR number.'
+        );
+        return;
+      }
+      if (!upiConfirmed) {
+        setFormError(
+          'Please tick the Step 3 payment confirmation box after completing your UPI transfer.'
+        );
+        return;
+      }
+      if (upiProofImage && !isSafeRasterDataUrl(upiProofImage)) {
+        setFormError(
+          'Attached payment screenshot is invalid. Please upload a JPG, PNG, or WebP image.'
+        );
+        return;
+      }
     }
 
+    const cleanUtr = utrCheck.cleaned;
     const orderId = draftOrderId;
-    const isUpi = paymentMethod === 'upi';
 
     const newOrder: OrderRecord = {
       orderId,
@@ -214,7 +230,10 @@ function CartDrawerContent({
       paymentMethod,
       paymentStatus: isUpi ? 'pending_verification' : 'cod_due',
       upiUtr: isUpi ? cleanUtr : undefined,
-      upiProofImage: isUpi && upiProofImage ? upiProofImage : undefined,
+      upiProofImage:
+        isUpi && upiProofImage && isSafeRasterDataUrl(upiProofImage)
+          ? upiProofImage
+          : undefined,
       giftWrap,
       giftNote: addGiftNote && giftNoteText.trim() ? giftNoteText.trim() : undefined,
       subtotal,
@@ -270,119 +289,112 @@ function CartDrawerContent({
 
   const cartLabel = storeName ? `${storeName} Cart` : 'Shopping Cart';
 
+  // Centered modal width tailored cleanly to each step (no awkward side drawer)
+  const modalWidthClass =
+    step === 'confirmed'
+      ? 'max-w-[540px]'
+      : step === 'cart' && items.length === 0
+        ? 'max-w-[460px]'
+        : step === 'checkout'
+          ? 'max-w-[960px]'
+          : 'max-w-[880px]';
+
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#111827]/65"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/70 p-0 sm:p-4 lg:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label={`${cartLabel} and checkout`}
       onClick={onClose}
     >
-      <motion.aside
-        initial={{ x: '100%' }}
-        animate={{ x: 0 }}
-        exit={{ x: '100%' }}
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+      <motion.div
+        initial={{ opacity: 0, y: 12, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 8, scale: 0.98 }}
+        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[480px] h-[100dvh] bg-[#F7F5EE] border-l-0 sm:border-l-2 border-[#111827] flex flex-col"
+        className={`relative w-full ${modalWidthClass} h-[100dvh] sm:h-auto sm:max-h-[90vh] bg-[#F7F5EE] sm:rounded-2xl border-0 sm:border-2 border-[#111827] sm:shadow-[8px_8px_0px_#111827] flex flex-col overflow-hidden`}
       >
-        {/* Drawer Header */}
-        <div
-          className={`px-4 sm:px-6 py-3.5 sm:py-4 border-b-2 border-[#111827] flex items-center justify-between gap-2 ${headerAccent}`}
-        >
+        {/* Clean Centered Modal Header */}
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-white border-b-2 border-[#111827] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             {step === 'checkout' && (
               <button
                 type="button"
                 onClick={() => setStep('cart')}
                 aria-label="Back to cart"
-                className="w-8 h-8 rounded-full border-2 border-[#111827] bg-[#F7F5EE] flex items-center justify-center text-[#111827] hover:bg-white cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-full border-2 border-[#111827] bg-[#F7F5EE] flex items-center justify-center text-[#111827] hover:bg-[#D9F238] cursor-pointer shrink-0 transition-colors"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
             )}
             <div className="min-w-0">
-              <h2 className="font-display text-xl font-extrabold truncate">
-                {step === 'cart' &&
-                  `${cartLabel} (${items.reduce((a, b) => a + b.quantity, 0)})`}
-                {step === 'checkout' && 'Delivery & Payment'}
+              <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#111827] truncate">
+                {step === 'cart' && `${cartLabel}${totalItemCount > 0 ? ` (${totalItemCount})` : ''}`}
+                {step === 'checkout' && 'Checkout'}
                 {step === 'confirmed' && 'Order Confirmed'}
               </h2>
-              {storeName && step === 'cart' && (
-                <p className="text-[11px] font-semibold opacity-85 truncate">
-                  Dedicated cart for True Colors {storeName}
-                </p>
-              )}
             </div>
           </div>
+
+          {/* Quiet 3-step text indicator on tablet/desktop */}
+          {items.length > 0 || step === 'confirmed' ? (
+            <div className="hidden md:flex items-center gap-2 text-xs text-[#64748B]">
+              <span className={step === 'cart' ? 'font-bold text-[#111827]' : ''}>
+                1. Cart
+              </span>
+              <span aria-hidden="true">/</span>
+              <span className={step === 'checkout' ? 'font-bold text-[#111827]' : ''}>
+                2. Checkout
+              </span>
+              <span aria-hidden="true">/</span>
+              <span className={step === 'confirmed' ? 'font-bold text-[#0F766E]' : ''}>
+                3. Confirmed
+              </span>
+            </div>
+          ) : null}
+
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close cart drawer"
-            className="w-9 h-9 rounded-full border-2 border-[#111827] bg-[#F7F5EE] flex items-center justify-center text-[#111827] hover:bg-[#D9F238] cursor-pointer shrink-0"
+            aria-label="Close ordering window"
+            className="w-9 h-9 rounded-full border-2 border-[#111827] bg-[#F7F5EE] flex items-center justify-center text-[#111827] hover:bg-[#D9F238] cursor-pointer shrink-0 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* STEP 1: CART */}
+        {/* ============================================================
+            STEP 1: CLEAN CENTERED CART (2-COLUMN ON DESKTOP)
+           ============================================================ */}
         {step === 'cart' && (
           <>
             {items.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-                <ShoppingBag className="w-10 h-10 text-[#98A2B3] stroke-[1.5] mb-3" />
+              <div className="flex-1 flex flex-col items-center justify-center p-8 sm:p-10 text-center">
+                <ShoppingBag className="w-10 h-10 text-[#94A3B8] stroke-[1.5] mb-3" />
                 <h3 className="font-display text-xl font-extrabold text-[#111827]">
                   Your {storeName ? `${storeName} ` : ''}cart is empty
                 </h3>
-                <p className="mt-2 text-sm text-[#475569] max-w-[32ch]">
-                  {storeKey === 'stationery'
-                    ? 'Add notebooks, fountain pens, or institutional paper reams to unlock bulk slab savings.'
-                    : storeKey === 'printing'
-                      ? 'Pick any custom print product and personalize it with your name, artwork, or brand logo.'
-                      : storeKey === 'gifts'
-                        ? 'Choose a ready-to-gift hamper or custom engraved keepsake with complimentary gift note.'
-                        : 'Add items from this True Colors store to start your order.'}
+                <p className="mt-2 text-sm text-[#475569] max-w-[34ch]">
+                  Add any item from this store to start an order.
                 </p>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="tactile-btn mt-6 px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] border-2 border-[#111827] rounded-full cursor-pointer"
+                  className="tactile-btn mt-6 px-6 py-2.5 text-xs font-bold text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] border-2 border-[#111827] rounded-full cursor-pointer"
                 >
                   Continue Browsing
                 </button>
               </div>
             ) : (
-              <>
-                <div className="px-4 sm:px-6 py-3 bg-white border-b-2 border-[#111827] text-xs text-[#475569]">
-                  {amountToFreeShipping === 0 ? (
-                    <span className="font-bold text-[#0F766E]">
-                      Complimentary express shipping unlocked from Gwalior Studio!
-                    </span>
-                  ) : (
-                    <span>
-                      Add{' '}
-                      <strong className="font-mono text-[#111827] tabular-nums">
-                        {formatINR(amountToFreeShipping)}
-                      </strong>{' '}
-                      more for free pan-India shipping.
-                    </span>
-                  )}
-                  <div className="mt-2 h-2 w-full bg-[#F7F5EE] border border-[#111827] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#0F766E] transition-all duration-300"
-                      style={{
-                        width: `${Math.min(100, (subtotal / freeShippingThreshold) * 100)}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 divide-y divide-[#E2E6EC]">
+              <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12">
+                {/* Left Column: Clean Itemized Cart List */}
+                <div className="lg:col-span-7 p-4 sm:p-6 divide-y divide-[#111827]/10">
                   {items.map((item) => {
                     const pricing = getEffectiveItemPricing(item);
                     return (
-                      <div key={item.cartItemId} className="py-4 first:pt-0 flex gap-4">
-                        <div className="relative w-20 h-20 rounded-lg overflow-hidden bg-[#EEF0F3] border border-[#E2E6EC] shrink-0">
+                      <div key={item.cartItemId} className="py-4 first:pt-0 last:pb-0 flex gap-4">
+                        <div className="relative w-20 h-20 rounded-xl overflow-hidden bg-white border border-[#CBD5E1] shrink-0">
                           <SafeProductImage
                             src={item.product.image}
                             alt={item.product.name}
@@ -393,79 +405,64 @@ function CartDrawerContent({
 
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">
-                            <h3 className="text-sm font-semibold text-[#101828] leading-snug line-clamp-2">
+                            <h3 className="text-sm font-bold text-[#111827] leading-snug line-clamp-2">
                               {item.product.name}
                             </h3>
                             <button
                               type="button"
                               onClick={() => onRemoveItem(item.cartItemId)}
                               aria-label={`Remove ${item.product.name}`}
-                              className="text-[#667085] hover:text-[#991B1B] p-1 cursor-pointer shrink-0"
+                              className="text-[#64748B] hover:text-[#B91C1C] p-1 cursor-pointer shrink-0"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
 
-                          <p className="mt-0.5 text-xs text-[#475467]">
-                            {item.product.variants.label}: {item.variant}
+                          <p className="mt-0.5 text-xs text-[#475569]">
+                            {item.variant}
+                            {pricing.discountPct > 0 && (
+                              <span className="text-[#0F766E] font-semibold">
+                                {' '}
+                                · Bulk {pricing.discountPct}% off
+                              </span>
+                            )}
                           </p>
 
-                          {pricing.discountPct > 0 && (
-                            <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[#0F766E]">
-                              <Sparkles className="w-3 h-3" />
-                              Bulk slab {pricing.discountPct}% off · Saved{' '}
-                              {formatINR(pricing.savings)}
+                          {item.customization && (
+                            <p className="mt-1 text-xs text-[#1E40AF] truncate">
+                              Print: &ldquo;{item.customization.customText}&rdquo; ({item.customization.placement})
                             </p>
                           )}
 
-                          {item.customization && (
-                            <div className="mt-1.5 text-xs text-[#344054] bg-[#F8F9FA] border border-[#E2E6EC] rounded-md px-2.5 py-1.5 space-y-0.5">
-                              <p className="font-medium text-[#1D4ED8]">
-                                Custom Print: &ldquo;{item.customization.customText}&rdquo;
-                              </p>
-                              {item.customization.subText && (
-                                <p className="text-[#475467] truncate">
-                                  Note: &ldquo;{item.customization.subText}&rdquo;
-                                </p>
-                              )}
-                              <p className="text-[11px] text-[#667085]">
-                                {item.customization.placement}
-                                {item.customization.uploadedFileName
-                                  ? ` · Artwork: ${item.customization.uploadedFileName}`
-                                  : ''}
-                              </p>
-                            </div>
-                          )}
-
                           <div className="mt-3 flex items-center justify-between gap-2">
-                            <div className="inline-flex items-center border-2 border-[#111827]/25 rounded-lg bg-white overflow-hidden">
+                            <div className="inline-flex items-center border border-[#CBD5E1] rounded-lg bg-white overflow-hidden">
                               <button
                                 type="button"
                                 onClick={() => onUpdateQty(item.cartItemId, -1)}
                                 aria-label="Decrease quantity"
-                                className="w-9 h-9 flex items-center justify-center text-[#344054] hover:bg-[#F8F9FA] cursor-pointer"
+                                className="w-8 h-8 flex items-center justify-center text-[#334155] hover:bg-[#F7F5EE] cursor-pointer"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
-                              <span className="w-9 text-center font-mono text-xs font-bold text-[#101828] tabular-nums">
+                              <span className="w-8 text-center font-mono text-xs font-bold text-[#111827] tabular-nums">
                                 {item.quantity}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => onUpdateQty(item.cartItemId, 1)}
                                 aria-label="Increase quantity"
-                                className="w-9 h-9 flex items-center justify-center text-[#344054] hover:bg-[#F8F9FA] cursor-pointer"
+                                className="w-8 h-8 flex items-center justify-center text-[#334155] hover:bg-[#F7F5EE] cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
                             </div>
 
                             <div className="text-right">
-                              <span className="font-mono text-sm font-semibold text-[#101828] tabular-nums">
+                              <span className="font-mono text-sm font-bold text-[#111827] tabular-nums">
                                 {formatINR(pricing.lineTotal)}
                               </span>
                               {pricing.savings > 0 && (
-                                <span className="block font-mono text-[10px] text-[#6B7280] line-through tabular-nums">
+                                <span className="block font-mono text-[11px] text-[#64748B] line-through tabular-nums">
                                   {formatINR(pricing.baseUnit * item.quantity)}
                                 </span>
                               )}
@@ -477,147 +474,192 @@ function CartDrawerContent({
                   })}
                 </div>
 
-                <div className="px-4 sm:px-6 py-4 sm:py-5 border-t-2 border-[#111827] bg-white space-y-4">
-                  <label className="flex items-center justify-between gap-3 cursor-pointer text-xs">
-                    <span className="flex items-center gap-2 text-[#111827] font-bold">
-                      <input
-                        type="checkbox"
-                        checked={giftWrap}
-                        onChange={(e) => setGiftWrap(e.target.checked)}
-                        className="w-4 h-4 accent-[#172554] rounded"
-                      />
-                      <Gift className="w-4 h-4 text-[#0F766E]" />
-                      <span>Add signature linen gift wrap</span>
-                    </span>
-                    <span className="font-mono font-bold text-[#111827] tabular-nums">
-                      +{formatINR(GIFT_WRAP_FEE)}
-                    </span>
-                  </label>
+                {/* Right Column: Calm Order Summary */}
+                <div className="lg:col-span-5 p-4 sm:p-6 bg-white border-t-2 lg:border-t-0 lg:border-l-2 border-[#111827] flex flex-col justify-between gap-5">
+                  <div className="space-y-4">
+                    <h3 className="font-display text-base font-extrabold text-[#111827]">
+                      Order Summary
+                    </h3>
 
-                  <div className="space-y-2">
-                    <label className="flex items-center justify-between gap-3 cursor-pointer text-xs">
-                      <span className="flex items-center gap-2 text-[#111827] font-bold">
-                        <input
-                          type="checkbox"
-                          checked={addGiftNote}
-                          onChange={(e) => setAddGiftNote(e.target.checked)}
-                          className="w-4 h-4 accent-[#172554] rounded"
-                        />
-                        <span>Add Gift Note (printed on 300gsm cotton card)</span>
-                      </span>
-                      <span className="font-mono text-[11px] font-bold text-[#0F766E]">
-                        Free
-                      </span>
-                    </label>
-
-                    {addGiftNote && (
-                      <div className="pt-1">
-                        <textarea
-                          rows={3}
-                          maxLength={220}
-                          value={giftNoteText}
-                          onChange={(e) => setGiftNoteText(e.target.value)}
-                          placeholder="Write your personalized gift message for the shipment..."
-                          aria-label="Personalized gift note message"
-                          className="w-full px-3 py-2 text-xs bg-[#F7F5EE] border-2 border-[#111827] rounded-xl text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#1E40AF] resize-none"
-                        />
-                        <p className="mt-1 text-[11px] text-[#6B7280] text-right font-mono tabular-nums">
-                          {giftNoteText.length}/220
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  <form onSubmit={handleApplyPromo} className="flex gap-2">
-                    <input
-                      type="text"
-                      value={promoInput}
-                      onChange={(e) => setPromoInput(e.target.value)}
-                      placeholder="Promo code (try WELCOME10)"
-                      className="flex-1 px-3 py-2 text-xs bg-white border border-[#E2E6EC] rounded-lg text-[#101828] placeholder:text-[#98A2B3] focus:outline-none focus:border-[#1D4ED8]"
-                    />
-                    <button
-                      type="submit"
-                      className="px-3.5 py-2 text-xs font-semibold text-[#101828] bg-white border border-[#E2E6EC] hover:border-[#101828] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      Apply
-                    </button>
-                  </form>
-                  {promoError && <p className="text-xs text-[#991B1B]">{promoError}</p>}
-                  {appliedPromo && (
-                    <p className="text-xs text-[#1D4ED8] font-medium">
-                      Code {appliedPromo} applied — 10% saved.
+                    {/* Compact Free-Shipping Note */}
+                    <p className="text-xs text-[#475569]">
+                      {amountToFreeShipping === 0 ? (
+                        <span className="font-semibold text-[#0F766E]">
+                          Free shipping unlocked on this order.
+                        </span>
+                      ) : (
+                        <>
+                          Add{' '}
+                          <strong className="font-mono text-[#111827] tabular-nums">
+                            {formatINR(amountToFreeShipping)}
+                          </strong>{' '}
+                          more for free shipping.
+                        </>
+                      )}
                     </p>
-                  )}
 
-                  <dl className="space-y-1.5 text-sm pt-1 border-t border-[#E2E6EC]">
-                    <div className="flex justify-between text-[#475467]">
-                      <dt>Subtotal</dt>
-                      <dd className="font-mono tabular-nums">{formatINR(subtotal)}</dd>
-                    </div>
-                    {totalBulkSavings > 0 && (
-                      <div className="flex justify-between text-[#0F766E] font-medium text-xs">
-                        <dt>Bulk Slab Savings Included</dt>
-                        <dd className="font-mono tabular-nums">
-                          -{formatINR(totalBulkSavings)}
+                    <dl className="space-y-2 text-sm pt-2 border-t border-[#E2E8F0]">
+                      <div className="flex justify-between text-[#475569]">
+                        <dt>Subtotal ({totalItemCount} items)</dt>
+                        <dd className="font-mono tabular-nums text-[#111827]">
+                          {formatINR(subtotal)}
                         </dd>
                       </div>
-                    )}
-                    {discount > 0 && (
-                      <div className="flex justify-between text-[#1D4ED8]">
-                        <dt>Promo Discount ({appliedPromo})</dt>
-                        <dd className="font-mono tabular-nums">-{formatINR(discount)}</dd>
+                      {totalBulkSavings > 0 && (
+                        <div className="flex justify-between text-[#0F766E] text-xs font-medium">
+                          <dt>Bulk Savings</dt>
+                          <dd className="font-mono tabular-nums">-{formatINR(totalBulkSavings)}</dd>
+                        </div>
+                      )}
+                      {discount > 0 && (
+                        <div className="flex justify-between text-[#1E40AF] text-xs font-medium">
+                          <dt>Promo ({appliedPromo})</dt>
+                          <dd className="font-mono tabular-nums">-{formatINR(discount)}</dd>
+                        </div>
+                      )}
+                      {wrapCost > 0 && (
+                        <div className="flex justify-between text-[#475569] text-xs">
+                          <dt>Gift Wrap</dt>
+                          <dd className="font-mono tabular-nums">{formatINR(wrapCost)}</dd>
+                        </div>
+                      )}
+                      <div className="flex justify-between text-[#475569]">
+                        <dt>Shipping</dt>
+                        <dd className="font-mono tabular-nums text-[#111827]">
+                          {shipping === 0 ? 'Free' : formatINR(shipping)}
+                        </dd>
                       </div>
-                    )}
-                    {wrapCost > 0 && (
-                      <div className="flex justify-between text-[#475467]">
-                        <dt>Signature Gift Wrap</dt>
-                        <dd className="font-mono tabular-nums">{formatINR(wrapCost)}</dd>
+                      <div className="flex justify-between text-base font-extrabold text-[#111827] pt-3 border-t border-[#E2E8F0]">
+                        <dt>Total (Incl. GST)</dt>
+                        <dd className="font-mono tabular-nums">{formatINR(total)}</dd>
                       </div>
-                    )}
-                    <div className="flex justify-between text-[#475467]">
-                      <dt>Express Shipping</dt>
-                      <dd className="font-mono tabular-nums">
-                        {shipping === 0 ? 'Free' : formatINR(shipping)}
-                      </dd>
+                    </dl>
+
+                    {/* Optional Extras Accordion — Hidden by default to keep Cart clean */}
+                    <div className="pt-2 border-t border-[#E2E8F0]">
+                      <button
+                        type="button"
+                        onClick={() => setExtrasOpen((prev) => !prev)}
+                        className="w-full flex items-center justify-between gap-2 py-1.5 text-xs font-semibold text-[#334155] hover:text-[#111827] cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Tag className="w-3.5 h-3.5 text-[#0F766E]" />
+                          <span>
+                            Gift wrap, note or promo code
+                            {appliedPromo || giftWrap || addGiftNote ? ' (Added)' : ''}
+                          </span>
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform ${extrasOpen ? 'rotate-180' : ''}`}
+                        />
+                      </button>
+
+                      {extrasOpen && (
+                        <div className="mt-3 space-y-3 pt-2">
+                          <label className="flex items-center justify-between gap-2 cursor-pointer text-xs">
+                            <span className="flex items-center gap-2 text-[#111827] font-medium">
+                              <input
+                                type="checkbox"
+                                checked={giftWrap}
+                                onChange={(e) => setGiftWrap(e.target.checked)}
+                                className="w-4 h-4 accent-[#172554] rounded"
+                              />
+                              <Gift className="w-3.5 h-3.5 text-[#0F766E]" />
+                              <span>Linen gift wrap</span>
+                            </span>
+                            <span className="font-mono font-semibold text-[#111827]">
+                              +{formatINR(GIFT_WRAP_FEE)}
+                            </span>
+                          </label>
+
+                          <div className="space-y-1.5">
+                            <label className="flex items-center justify-between gap-2 cursor-pointer text-xs">
+                              <span className="flex items-center gap-2 text-[#111827] font-medium">
+                                <input
+                                  type="checkbox"
+                                  checked={addGiftNote}
+                                  onChange={(e) => setAddGiftNote(e.target.checked)}
+                                  className="w-4 h-4 accent-[#172554] rounded"
+                                />
+                                <span>Printed gift note card</span>
+                              </span>
+                              <span className="font-mono text-[11px] font-semibold text-[#0F766E]">
+                                Free
+                              </span>
+                            </label>
+                            {addGiftNote && (
+                              <textarea
+                                rows={2}
+                                maxLength={220}
+                                value={giftNoteText}
+                                onChange={(e) => setGiftNoteText(e.target.value)}
+                                placeholder="Write your gift message..."
+                                aria-label="Personalized gift note message"
+                                className="w-full px-3 py-2 text-xs bg-[#F7F5EE] border border-[#CBD5E1] rounded-lg text-[#111827] focus:outline-none focus:border-[#172554] resize-none"
+                              />
+                            )}
+                          </div>
+
+                          <form onSubmit={handleApplyPromo} className="flex gap-2">
+                            <input
+                              type="text"
+                              value={promoInput}
+                              onChange={(e) => setPromoInput(e.target.value)}
+                              placeholder="Promo code (WELCOME10)"
+                              className="flex-1 px-3 py-1.5 text-xs bg-[#F7F5EE] border border-[#CBD5E1] rounded-lg text-[#111827] focus:outline-none focus:border-[#172554]"
+                            />
+                            <button
+                              type="submit"
+                              className="px-3 py-1.5 text-xs font-bold text-[#111827] bg-white border border-[#111827] hover:bg-[#D9F238] rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              Apply
+                            </button>
+                          </form>
+                          {promoError && <p className="text-[11px] text-[#B91C1C]">{promoError}</p>}
+                          {appliedPromo && (
+                            <p className="text-[11px] text-[#0F766E] font-semibold">
+                              {appliedPromo} applied — 10% saved.
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <div className="flex justify-between text-base font-semibold text-[#101828] pt-2 border-t border-[#E2E6EC]">
-                      <dt>Total (Incl. 12% GST)</dt>
-                      <dd className="font-mono tabular-nums">{formatINR(total)}</dd>
-                    </div>
-                  </dl>
+                  </div>
 
                   <button
                     type="button"
                     onClick={() => setStep('checkout')}
-                    className="tactile-btn w-full py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-[#F7F5EE] bg-[#172554] hover:bg-[#1E40AF] rounded-full cursor-pointer"
+                    className="tactile-btn w-full min-h-[46px] py-3 px-5 text-xs font-bold text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer"
                   >
-                    Proceed to Checkout · {formatINR(total)}
+                    Continue to Checkout · {formatINR(total)}
                   </button>
                 </div>
-              </>
+              </div>
             )}
           </>
         )}
 
-        {/* STEP 2: CHECKOUT FORM */}
+        {/* ============================================================
+            STEP 2: CLEAN CENTERED 2-COLUMN CHECKOUT
+           ============================================================ */}
         {step === 'checkout' && (
           <form
             onSubmit={handleCheckoutSubmit}
-            className="flex-1 flex flex-col overflow-y-auto"
+            className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12"
           >
-            <div className="flex-1 px-4 sm:px-6 py-4 sm:py-5 space-y-5">
+            {/* Left Column: Shipping Details + Payment Method */}
+            <div className="lg:col-span-7 p-4 sm:p-6 space-y-6">
               <div>
-                <h3 className="text-sm font-semibold text-[#101828] mb-3">
-                  Shipping Address
+                <h3 className="font-display text-base font-extrabold text-[#111827] mb-3">
+                  Delivery Address
                 </h3>
-                <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label
                       htmlFor="co-name"
-                      className="block text-xs font-medium text-[#344054] mb-1"
+                      className="block text-xs font-semibold text-[#334155] mb-1"
                     >
-                      Full Name
+                      Full Name *
                     </label>
                     <input
                       id="co-name"
@@ -625,16 +667,16 @@ function CartDrawerContent({
                       required
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      placeholder="e.g. Aarav Sharma"
-                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#E2E6EC] rounded-lg text-[#101828] focus:outline-none focus:border-[#1D4ED8]"
+                      placeholder="Aarav Sharma"
+                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#CBD5E1] rounded-lg text-[#111827] focus:outline-none focus:border-[#172554]"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="co-phone"
-                      className="block text-xs font-medium text-[#344054] mb-1"
+                      className="block text-xs font-semibold text-[#334155] mb-1"
                     >
-                      Mobile Number
+                      Mobile Number *
                     </label>
                     <input
                       id="co-phone"
@@ -643,15 +685,15 @@ function CartDrawerContent({
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="+91 98765 43210"
-                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#E2E6EC] rounded-lg text-[#101828] focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#CBD5E1] rounded-lg text-[#111827] focus:outline-none focus:border-[#172554]"
                     />
                   </div>
-                  <div>
+                  <div className="sm:col-span-2">
                     <label
                       htmlFor="co-address"
-                      className="block text-xs font-medium text-[#344054] mb-1"
+                      className="block text-xs font-semibold text-[#334155] mb-1"
                     >
-                      Street Address / Colony
+                      Street Address / Colony *
                     </label>
                     <input
                       id="co-address"
@@ -660,80 +702,71 @@ function CartDrawerContent({
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
                       placeholder="Flat 14, City Centre, Lashkar"
-                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#E2E6EC] rounded-lg text-[#101828] focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#CBD5E1] rounded-lg text-[#111827] focus:outline-none focus:border-[#172554]"
                     />
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label
-                        htmlFor="co-city"
-                        className="block text-xs font-medium text-[#344054] mb-1"
-                      >
-                        City
-                      </label>
-                      <input
-                        id="co-city"
-                        type="text"
-                        required
-                        value={city}
-                        onChange={(e) => setCity(e.target.value)}
-                        placeholder="Gwalior"
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#E2E6EC] rounded-lg text-[#101828] focus:outline-none focus:border-[#1D4ED8]"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="co-pin"
-                        className="block text-xs font-medium text-[#344054] mb-1"
-                      >
-                        PIN Code
-                      </label>
-                      <input
-                        id="co-pin"
-                        type="text"
-                        required
-                        maxLength={6}
-                        value={pinCode}
-                        onChange={(e) => setPinCode(e.target.value)}
-                        placeholder="474011"
-                        className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-[#E2E6EC] rounded-lg text-[#101828] focus:outline-none focus:border-[#1D4ED8]"
-                      />
-                    </div>
+                  <div>
+                    <label
+                      htmlFor="co-city"
+                      className="block text-xs font-semibold text-[#334155] mb-1"
+                    >
+                      City *
+                    </label>
+                    <input
+                      id="co-city"
+                      type="text"
+                      required
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="Gwalior"
+                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#CBD5E1] rounded-lg text-[#111827] focus:outline-none focus:border-[#172554]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="co-pin"
+                      className="block text-xs font-semibold text-[#334155] mb-1"
+                    >
+                      PIN Code *
+                    </label>
+                    <input
+                      id="co-pin"
+                      type="text"
+                      required
+                      maxLength={6}
+                      value={pinCode}
+                      onChange={(e) => setPinCode(e.target.value)}
+                      placeholder="474011"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-[#CBD5E1] rounded-lg text-[#111827] focus:outline-none focus:border-[#172554]"
+                    />
                   </div>
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-[#E2E6EC]">
-                <h3 className="text-sm font-semibold text-[#101828] mb-3">
-                  Payment Method (Zero Gateway Fees)
+              <div className="pt-5 border-t border-[#111827]/12">
+                <h3 className="font-display text-base font-extrabold text-[#111827] mb-3">
+                  Payment Method
                 </h3>
-                <div className="grid grid-cols-1 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     onClick={() => {
                       setPaymentMethod('upi');
                       setFormError('');
                     }}
-                    className={`flex items-center justify-between p-3.5 rounded-xl border-2 text-left transition-colors cursor-pointer ${
+                    className={`flex items-start gap-2.5 p-3.5 rounded-xl border-2 text-left transition-colors cursor-pointer ${
                       paymentMethod === 'upi'
-                        ? 'border-[#0F766E] bg-[#0F766E]/5'
-                        : 'border-[#E2E6EC] bg-white hover:border-[#101828]'
+                        ? 'border-[#0F766E] bg-white'
+                        : 'border-[#CBD5E1] bg-white/60 hover:border-[#111827]'
                     }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <QrCode className="w-5 h-5 text-[#0F766E] shrink-0" />
-                      <div>
-                        <p className="text-sm font-semibold text-[#101828]">
-                          Direct UPI QR (0% Fee — Scan &amp; Pay)
-                        </p>
-                        <p className="text-xs text-[#475467]">
-                          Pay straight to shop UPI &amp; submit 12-digit UTR for approval
-                        </p>
-                      </div>
+                    <QrCode className="w-4 h-4 text-[#0F766E] shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-[#111827]">Direct UPI QR</p>
+                      <p className="text-xs text-[#475569] mt-0.5">
+                        0% fee · Scan &amp; enter UTR
+                      </p>
                     </div>
-                    <span className="font-mono text-xs font-semibold text-[#101828] tabular-nums shrink-0">
-                      {formatINR(total)}
-                    </span>
                   </button>
 
                   <button
@@ -742,26 +775,19 @@ function CartDrawerContent({
                       setPaymentMethod('cod');
                       setFormError('');
                     }}
-                    className={`flex items-center justify-between p-3.5 rounded-xl border-2 text-left transition-colors cursor-pointer ${
+                    className={`flex items-start gap-2.5 p-3.5 rounded-xl border-2 text-left transition-colors cursor-pointer ${
                       paymentMethod === 'cod'
-                        ? 'border-[#172554] bg-[#172554]/5'
-                        : 'border-[#E2E6EC] bg-white hover:border-[#101828]'
+                        ? 'border-[#172554] bg-white'
+                        : 'border-[#CBD5E1] bg-white/60 hover:border-[#111827]'
                     }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <Banknote className="w-5 h-5 text-[#101828] shrink-0" />
-                      <div>
-                        <p className="text-sm font-semibold text-[#101828]">
-                          Cash on Delivery (COD)
-                        </p>
-                        <p className="text-xs text-[#475467]">
-                          Pay cash or UPI at your doorstep on delivery
-                        </p>
-                      </div>
+                    <Banknote className="w-4 h-4 text-[#111827] shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-[#111827]">Cash on Delivery</p>
+                      <p className="text-xs text-[#475569] mt-0.5">
+                        Pay at your doorstep
+                      </p>
                     </div>
-                    <span className="font-mono text-xs font-semibold text-[#101828] tabular-nums shrink-0">
-                      {formatINR(total)}
-                    </span>
                   </button>
                 </div>
 
@@ -777,47 +803,105 @@ function CartDrawerContent({
                     }}
                     proofImage={upiProofImage}
                     onChangeProofImage={setUpiProofImage}
+                    existingUtrs={existingUtrs}
+                    paymentConfirmed={upiConfirmed}
+                    onChangePaymentConfirmed={(next) => {
+                      setUpiConfirmed(next);
+                      if (formError) setFormError('');
+                    }}
                   />
                 )}
               </div>
-
-              {checkoutPaused && (
-                <div className="p-3.5 rounded-xl bg-[#FEF3C7] border-2 border-[#B45309] text-xs text-[#78350F] flex items-start gap-2.5">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#B45309]" />
-                  <div>
-                    <p className="font-bold">Shop Currently Closed</p>
-                    <p className="mt-0.5 leading-relaxed">{designConfig.closedNotice}</p>
-                  </div>
-                </div>
-              )}
-
-              {formError && (
-                <p className="text-xs font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3 py-2">
-                  {formError}
-                </p>
-              )}
             </div>
 
-            <div className="px-4 sm:px-6 py-4 sm:py-5 border-t border-[#E2E6EC] bg-[#F8F9FA] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#475467]">
-                <span>Taxable Value: {formatINR(taxableValue)}</span>
-                <span>GST (12% incl.): {formatINR(gstAmount)}</span>
+            {/* Right Column: Clean Order Summary & Primary Submit CTA */}
+            <div className="lg:col-span-5 p-4 sm:p-6 bg-white border-t-2 lg:border-t-0 lg:border-l-2 border-[#111827] flex flex-col justify-between gap-5">
+              <div className="space-y-4">
+                <h3 className="font-display text-base font-extrabold text-[#111827]">
+                  Your Order ({totalItemCount})
+                </h3>
+
+                <div className="space-y-2.5 max-h-[220px] overflow-y-auto pr-1">
+                  {items.map((item) => {
+                    const pricing = getEffectiveItemPricing(item);
+                    return (
+                      <div
+                        key={item.cartItemId}
+                        className="flex items-start justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[#111827] line-clamp-1">
+                            {item.quantity} × {item.product.name}
+                          </p>
+                          <p className="text-[#64748B] truncate">{item.variant}</p>
+                        </div>
+                        <span className="font-mono font-semibold text-[#111827] tabular-nums shrink-0">
+                          {formatINR(pricing.lineTotal)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <dl className="space-y-1.5 text-xs pt-3 border-t border-[#E2E8F0]">
+                  <div className="flex justify-between text-[#475569]">
+                    <dt>Subtotal</dt>
+                    <dd className="font-mono tabular-nums">{formatINR(subtotal)}</dd>
+                  </div>
+                  {discount > 0 && (
+                    <div className="flex justify-between text-[#1E40AF]">
+                      <dt>Promo ({appliedPromo})</dt>
+                      <dd className="font-mono tabular-nums">-{formatINR(discount)}</dd>
+                    </div>
+                  )}
+                  {wrapCost > 0 && (
+                    <div className="flex justify-between text-[#475569]">
+                      <dt>Gift Wrap</dt>
+                      <dd className="font-mono tabular-nums">{formatINR(wrapCost)}</dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-[#475569]">
+                    <dt>Shipping</dt>
+                    <dd className="font-mono tabular-nums">
+                      {shipping === 0 ? 'Free' : formatINR(shipping)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between text-[#64748B]">
+                    <dt>Includes 12% GST</dt>
+                    <dd className="font-mono tabular-nums">
+                      {formatINR(taxableValue)} + {formatINR(gstAmount)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between text-base font-extrabold text-[#111827] pt-3 border-t border-[#E2E8F0]">
+                    <dt>Total Payable</dt>
+                    <dd className="font-mono tabular-nums">{formatINR(total)}</dd>
+                  </div>
+                </dl>
+
+                {checkoutPaused && (
+                  <div className="p-3 rounded-xl bg-[#FEF3C7] border border-[#B45309] text-xs text-[#78350F] flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#B45309]" />
+                    <p>{designConfig.closedNotice}</p>
+                  </div>
+                )}
+
+                {formError && (
+                  <p
+                    role="alert"
+                    className="text-xs font-semibold text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3 py-2"
+                  >
+                    {formError}
+                  </p>
+                )}
               </div>
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-[#475467]">
-                  Order Total ({items.reduce((a, b) => a + b.quantity, 0)} items)
-                </span>
-                <span className="font-mono text-base font-semibold text-[#101828] tabular-nums">
-                  {formatINR(total)}
-                </span>
-              </div>
+
               <button
                 type="submit"
                 disabled={checkoutPaused}
-                className="tactile-btn w-full min-h-[46px] py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="tactile-btn w-full min-h-[48px] py-3.5 px-5 text-xs font-bold text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {checkoutPaused
-                  ? 'Orders Paused While Shop Is Closed'
+                  ? 'Shop Currently Closed'
                   : paymentMethod === 'upi'
                     ? `Submit UTR & Place Order · ${formatINR(total)}`
                     : `Place COD Order · ${formatINR(total)}`}
@@ -826,119 +910,93 @@ function CartDrawerContent({
           </form>
         )}
 
-        {/* STEP 3: ORDER CONFIRMED RECEIPT */}
+        {/* ============================================================
+            STEP 3: DEDICATED CENTERED ORDER CONFIRMATION POPUP
+           ============================================================ */}
         {step === 'confirmed' && confirmedOrder && (
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col justify-between">
-            <div className="space-y-6">
-              <div>
-                <CheckCircle2 className="w-10 h-10 text-[#0F766E] mb-3" />
-                <p className="font-mono text-xs text-[#475467]">
-                  Order #{confirmedOrder.orderId} Confirmed
-                </p>
-                <h3 className="font-display text-2xl font-semibold text-[#101828] mt-1">
-                  Thank you, {confirmedOrder.customer.fullName}.
-                </h3>
-                <p className="mt-2 text-sm text-[#475467] leading-relaxed">
-                  {confirmedOrder.paymentMethod === 'cod' ? (
-                    <>
-                      Your {storeName ? `${storeName} ` : ''}order is in our Gwalior shop queue.
-                      Estimated delivery by{' '}
-                      <strong className="text-[#101828]">
-                        {confirmedOrder.estimatedDelivery}
-                      </strong>
-                      .
-                    </>
-                  ) : (
-                    <>
-                      Your order and UTR <strong className="font-mono text-[#101828]">{confirmedOrder.upiUtr}</strong> have been logged. As soon as we confirm the credit in our bank app, your status updates to <strong>Payment Approved</strong> and moves straight to packing.
-                    </>
-                  )}
-                </p>
+          <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-5">
+            <div className="text-center space-y-2">
+              <div className="w-12 h-12 rounded-full bg-[#DCFCE7] border-2 border-[#0F766E] flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-6 h-6 text-[#0F766E]" />
+              </div>
+              <p className="font-mono text-xs font-bold text-[#0F766E]">
+                Order #{confirmedOrder.orderId}
+              </p>
+              <h3 className="font-display text-2xl font-extrabold text-[#111827]">
+                Thank you, {confirmedOrder.customer.fullName}
+              </h3>
+              <p className="text-sm text-[#475569] max-w-[44ch] mx-auto leading-relaxed">
+                {confirmedOrder.paymentMethod === 'cod'
+                  ? 'Your Cash on Delivery order is confirmed and in our Gwalior shop queue.'
+                  : `Your UPI UTR (${confirmedOrder.upiUtr}) is logged. Status updates to Payment Approved as soon as we confirm credit in our bank app.`}
+              </p>
+            </div>
+
+            <div className="bg-white border border-[#CBD5E1] rounded-xl p-4 space-y-3 text-sm">
+              <div className="flex justify-between gap-2 text-xs text-[#475569] pb-2 border-b border-[#E2E8F0]">
+                <span>Payment</span>
+                <span className="font-semibold text-[#111827] text-right">
+                  {confirmedOrder.paymentMethod === 'cod'
+                    ? 'Cash on Delivery'
+                    : `Direct UPI · Pending Verification`}
+                </span>
               </div>
 
-              <div className="bg-white border-2 border-[#111827] rounded-xl p-4 space-y-3 text-sm">
-                <div className="flex justify-between gap-2 text-xs text-[#475467] pb-2 border-b border-[#E2E6EC]">
-                  <span>Payment</span>
-                  <span className="font-semibold text-[#101828] text-right">
-                    {confirmedOrder.paymentMethod === 'cod'
-                      ? 'Cash on Delivery'
-                      : `Direct UPI · Pending Verification${
-                          confirmedOrder.upiUtr ? ` (UTR ${confirmedOrder.upiUtr})` : ''
-                        }`}
-                  </span>
-                </div>
+              <div className="space-y-2">
                 {confirmedOrder.items.map((it, idx) => (
-                  <div key={idx} className="space-y-0.5">
-                    <div className="flex justify-between gap-2">
-                      <span className="font-medium text-[#101828]">
+                  <div key={idx} className="flex justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#111827]">
                         {it.quantity} × {it.name}
-                      </span>
-                      <span className="font-mono tabular-nums text-[#101828] shrink-0">
-                        {formatINR(it.unitPrice * it.quantity)}
-                      </span>
+                      </p>
+                      <p className="text-[#64748B]">{it.variant}</p>
                     </div>
-                    <p className="text-xs text-[#475467]">{it.variant}</p>
-                    {it.customSummary && (
-                      <p className="text-xs text-[#1D4ED8]">{it.customSummary}</p>
-                    )}
+                    <span className="font-mono tabular-nums font-semibold text-[#111827] shrink-0">
+                      {formatINR(it.unitPrice * it.quantity)}
+                    </span>
                   </div>
                 ))}
-                <div className="pt-2 border-t border-[#E2E6EC] flex justify-between font-semibold text-[#101828]">
-                  <span>
-                    {confirmedOrder.paymentMethod === 'cod'
-                      ? 'Total Due on Delivery (Incl. GST)'
-                      : 'Total Sent via UPI (Incl. GST)'}
-                  </span>
-                  <span className="font-mono tabular-nums">
-                    {formatINR(confirmedOrder.total)}
-                  </span>
-                </div>
-                {confirmedOrder.giftNote && (
-                  <div className="pt-2 border-t border-[#E2E6EC] text-xs">
-                    <p className="font-bold text-[#0F766E]">Included Gift Note:</p>
-                    <p className="mt-0.5 italic text-[#111827]">
-                      &ldquo;{confirmedOrder.giftNote}&rdquo;
-                    </p>
-                  </div>
-                )}
               </div>
 
-              <div className="text-xs text-[#475467] space-y-1">
-                <p className="font-semibold text-[#101828]">Delivering To</p>
-                <p>{confirmedOrder.customer.address}</p>
-                <p>
-                  {confirmedOrder.customer.city} — {confirmedOrder.customer.pinCode} ·{' '}
-                  {confirmedOrder.customer.phone}
-                </p>
+              <div className="pt-2.5 border-t border-[#E2E8F0] flex justify-between font-bold text-[#111827]">
+                <span>Total (Incl. GST)</span>
+                <span className="font-mono tabular-nums">{formatINR(confirmedOrder.total)}</span>
+              </div>
+
+              <div className="pt-2 border-t border-[#E2E8F0] text-xs text-[#475569]">
+                <span className="font-semibold text-[#111827]">Deliver to: </span>
+                {confirmedOrder.customer.address}, {confirmedOrder.customer.city} —{' '}
+                {confirmedOrder.customer.pinCode}
               </div>
             </div>
 
-            <div className="pt-6 space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => onOpenTracker(confirmedOrder.orderId)}
-                className="tactile-btn w-full py-3 px-4 text-xs font-bold uppercase tracking-wider text-[#F7F5EE] bg-[#172554] hover:bg-[#1E40AF] rounded-full cursor-pointer"
+                className="tactile-btn min-h-[44px] py-2.5 px-4 text-xs font-bold text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer"
               >
-                Track This Order
+                Track Order
               </button>
               <button
                 type="button"
                 onClick={onOpenMyOrders}
-                className="tactile-btn w-full py-2.5 px-4 text-xs font-bold uppercase tracking-wider text-[#111827] bg-[#D9F238] hover:bg-[#F5C6D6] rounded-full cursor-pointer"
+                className="tactile-btn min-h-[44px] py-2.5 px-4 text-xs font-bold text-[#111827] bg-[#D9F238] hover:bg-white rounded-full cursor-pointer"
               >
-                View in My {storeName ? `${storeName} ` : ''}Orders
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-full py-2 px-4 text-xs font-medium text-[#475467] hover:text-[#101828] transition-colors cursor-pointer"
-              >
-                Continue Shopping
+                My Orders
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full py-2 text-xs font-semibold text-[#475569] hover:text-[#111827] cursor-pointer"
+            >
+              Continue Shopping
+            </button>
           </div>
         )}
-      </motion.aside>
+      </motion.div>
     </div>
   );
 }
@@ -951,6 +1009,7 @@ export default function CartCheckoutDrawer({
   items,
   savedProfile,
   designConfig,
+  existingUtrs,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -961,14 +1020,15 @@ export default function CartCheckoutDrawer({
   return (
     <AnimatePresence>
       {isOpen && (
-        <CartDrawerContent
-          key={`drawer-${storeKey ?? 'all'}-${initialStep}`}
+        <CartModalContent
+          key={`modal-${storeKey ?? 'all'}-${initialStep}`}
           initialStep={initialStep}
           storeKey={storeKey}
           storeName={storeName}
           items={items}
           savedProfile={savedProfile}
           designConfig={designConfig}
+          existingUtrs={existingUtrs}
           onClose={onClose}
           onUpdateQty={onUpdateQty}
           onRemoveItem={onRemoveItem}

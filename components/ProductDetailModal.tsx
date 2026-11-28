@@ -9,12 +9,8 @@ import {
   Check,
   Upload,
   Trash2,
-  Truck,
-  ShieldCheck,
   ShoppingBag,
-  Calculator,
   Camera,
-  Sparkles,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import SafeProductImage from './SafeProductImage';
@@ -26,7 +22,6 @@ import {
   formatINR,
   getApprovedReviews,
   getDiscountPercent,
-  getEstimatedDeliveryDate,
   getProductBulkSlabs,
   isProductAvailable,
   type CustomizationConfig,
@@ -66,6 +61,8 @@ interface ProductDetailModalProps {
   ) => void;
 }
 
+type DetailTab = 'specs' | 'bulk' | 'reviews';
+
 function ProductDetailModalContent({
   product,
   returnWindowDays = 7,
@@ -103,6 +100,7 @@ function ProductDetailModalContent({
     shouldDefaultCustom ? 'preview' : 'studio'
   );
   const [addedFeedback, setAddedFeedback] = useState(false);
+  const [activeTab, setActiveTab] = useState<DetailTab>('specs');
 
   // Interactive customer review + photo upload form state
   const [reviewFormOpen, setReviewFormOpen] = useState(false);
@@ -181,10 +179,6 @@ function ProductDetailModalContent({
   const effectiveQty = Math.min(Math.max(1, quantity), safeMaxStock);
   const bulk = calculateBulkPricing(baseUnitPrice, effectiveQty, slabs);
 
-  const quickQtyPresets = Array.from(
-    new Set([1, ...slabs.map((s) => s.minQty)].filter((q) => q <= safeMaxStock))
-  ).slice(0, 4);
-
   const currentCustomization: CustomizationConfig | undefined = enableCustomization
     ? {
         customText: customText.trim() || product.defaultCustomText || 'CUSTOM PRINT',
@@ -244,44 +238,41 @@ function ProductDetailModalContent({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/75 p-0 sm:p-4 lg:p-6 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/70 p-0 sm:p-4 lg:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pdp-modal-title"
       onClick={onClose}
     >
       <motion.div
-        initial={{ opacity: 0, y: 14, scale: 0.98 }}
+        initial={{ opacity: 0, y: 12, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 10, scale: 0.98 }}
+        exit={{ opacity: 0, y: 8, scale: 0.98 }}
         transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[1140px] h-[100dvh] sm:h-auto sm:max-h-[92vh] bg-[#F7F5EE] sm:rounded-2xl border-0 sm:border-2 border-[#111827] sm:shadow-[8px_8px_0px_#111827] overflow-hidden flex flex-col"
+        className="relative w-full max-w-[960px] h-[100dvh] sm:h-auto sm:max-h-[90vh] bg-[#F7F5EE] sm:rounded-2xl border-0 sm:border-2 border-[#111827] sm:shadow-[8px_8px_0px_#111827] overflow-hidden flex flex-col"
       >
-        {/* Top Modal Bar */}
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-7 py-3.5 sm:py-4 border-b-2 border-[#111827] bg-white shrink-0">
-          <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider text-[#475569] truncate min-w-0">
-            <span className="truncate">{product.departmentLabel}</span>
-            <span aria-hidden="true">/</span>
-            <span className="truncate">{product.subcategory}</span>
-            <span className="hidden sm:inline" aria-hidden="true">/</span>
-            <span className="hidden sm:inline font-mono text-[#111827] shrink-0">{product.sku}</span>
-          </div>
+        {/* Minimal Modal Header */}
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b-2 border-[#111827] bg-white shrink-0">
+          <p className="text-xs font-semibold text-[#475569] truncate">
+            {product.departmentLabel} / {product.subcategory}
+          </p>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close product details"
-            className="w-10 h-10 sm:w-9 sm:h-9 rounded-full border-2 border-[#111827] bg-[#F7F5EE] flex items-center justify-center text-[#111827] hover:bg-[#D9F238] transition-colors cursor-pointer shrink-0"
+            className="w-9 h-9 rounded-full border-2 border-[#111827] bg-[#F7F5EE] flex items-center justify-center text-[#111827] hover:bg-[#D9F238] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 p-4 sm:p-7 lg:p-8">
-            {/* Left Gallery & Live Customizer Preview */}
-            <div className="lg:col-span-6 lg:sticky lg:top-6 self-start space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7 space-y-7">
+          {/* Primary Contiguous Purchase Module */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+            {/* Left Media (5 cols) */}
+            <div className="lg:col-span-5 space-y-3">
               {product.customizable && enableCustomization && viewMode === 'preview' ? (
                 <LivePrintPreview
                   image={product.image}
@@ -298,64 +289,49 @@ function ProductDetailModalContent({
                   }}
                 />
               ) : (
-                <div className="relative w-full aspect-[4/3] bg-[#EEF0F3] rounded-xl overflow-hidden border-2 border-[#111827]">
+                <div className="relative w-full aspect-[4/3] bg-white rounded-xl overflow-hidden border border-[#CBD5E1]">
                   <SafeProductImage
                     src={product.image}
                     alt={product.name}
                     className="object-cover"
-                    sizes="(max-width: 1024px) 100vw, 50vw"
+                    sizes="(max-width: 1024px) 100vw, 42vw"
                   />
                 </div>
               )}
 
               {product.customizable && (
-                <div className="flex items-center gap-1 p-1 bg-white border-2 border-[#111827] rounded-full w-fit">
+                <div className="flex items-center gap-1 p-1 bg-white border border-[#CBD5E1] rounded-lg w-fit">
                   <button
                     type="button"
                     onClick={() => {
                       setEnableCustomization(true);
                       setViewMode('preview');
                     }}
-                    className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                       viewMode === 'preview' && enableCustomization
                         ? 'bg-[#172554] text-[#F7F5EE]'
                         : 'text-[#475569] hover:text-[#111827]'
                     }`}
                   >
-                    Live Print Preview
+                    Live Preview
                   </button>
                   <button
                     type="button"
                     onClick={() => setViewMode('studio')}
-                    className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                       viewMode === 'studio' || !enableCustomization
                         ? 'bg-[#172554] text-[#F7F5EE]'
                         : 'text-[#475569] hover:text-[#111827]'
                     }`}
                   >
-                    Studio Photo
+                    Product Photo
                   </button>
                 </div>
               )}
-
-              {/* Product Specifications Table */}
-              <div className="pt-4 border-t-2 border-[#111827]/15">
-                <h3 className="text-sm font-bold text-[#111827] mb-3">
-                  Specifications &amp; Materials
-                </h3>
-                <dl className="divide-y divide-[#111827]/10 text-sm">
-                  {product.specs.map((spec) => (
-                    <div key={spec.label} className="py-2.5 flex justify-between gap-4">
-                      <dt className="text-[#475569] shrink-0">{spec.label}</dt>
-                      <dd className="text-[#111827] font-semibold text-right">{spec.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
             </div>
 
-            {/* Right Purchase, Smart Bulk Recommender, Customizer & Photo Reviews */}
-            <div className="lg:col-span-6 space-y-6">
+            {/* Right Clean Purchase Controls (7 cols) */}
+            <div className="lg:col-span-7 space-y-5">
               <div>
                 <h2
                   id="pdp-modal-title"
@@ -364,50 +340,49 @@ function ProductDetailModalContent({
                   {product.name}
                 </h2>
 
-                <div className="mt-2.5 flex flex-wrap items-center gap-3 text-xs text-[#475569]">
-                  <span className="inline-flex items-center gap-1 font-bold text-[#111827] tabular-nums">
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#475569]">
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#111827] tabular-nums">
                     <Star className="w-3.5 h-3.5 fill-[#0F766E] text-[#0F766E]" />
                     {product.rating.toFixed(1)}
                   </span>
-                  <span className="tabular-nums">{product.reviewCount} verified reviews</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{visibleReviews.length} reviews</span>
                   <span aria-hidden="true">·</span>
                   {!available ? (
-                    <span className="text-[#B91C1C] font-bold">Out of Stock</span>
+                    <span className="text-[#B91C1C] font-semibold">Out of stock</span>
                   ) : lowStock ? (
-                    <span className="text-[#B45309] font-bold tabular-nums">
-                      Low Stock · Only {product.stockCount} left
+                    <span className="text-[#B45309] font-semibold tabular-nums">
+                      Only {product.stockCount} left
                     </span>
                   ) : (
-                    <span className="text-[#0F766E] font-bold tabular-nums">
-                      In Stock · {product.stockCount} ready to dispatch
-                    </span>
+                    <span className="text-[#0F766E] font-semibold">In stock</span>
                   )}
                 </div>
 
-                {/* Price Block */}
+                {/* Clean Single-Row Price */}
                 <div className="mt-4 flex flex-wrap items-baseline gap-2.5">
                   <span className="font-mono text-2xl sm:text-3xl font-bold text-[#111827] tabular-nums">
                     {formatINR(bulk.effectiveUnitPrice)}
                   </span>
                   {product.unitLabel && (
-                    <span className="text-xs font-mono text-[#475569]">
+                    <span className="text-xs font-mono text-[#64748B]">
                       / {product.unitLabel}
                     </span>
                   )}
                   {bulk.discountPercent > 0 ? (
-                    <span className="font-mono text-xs font-extrabold text-[#0F766E] bg-[#CCFBF1] border border-[#0F766E] px-2 py-0.5 rounded">
-                      BULK -{bulk.discountPercent}% APPLIED
+                    <span className="text-xs font-semibold text-[#0F766E]">
+                      Bulk {bulk.discountPercent}% off
                     </span>
                   ) : (
                     <>
                       {product.originalPrice && (
                         <span className="font-mono text-sm text-[#64748B] line-through tabular-nums">
-                          MRP {formatINR(product.originalPrice)}
+                          {formatINR(product.originalPrice)}
                         </span>
                       )}
                       {discountPct !== null && discountPct > 0 && (
-                        <span className="font-mono text-xs font-extrabold text-[#0F766E] uppercase">
-                          ({discountPct}% OFF)
+                        <span className="text-xs font-semibold text-[#0F766E]">
+                          {discountPct}% off
                         </span>
                       )}
                     </>
@@ -415,18 +390,18 @@ function ProductDetailModalContent({
                   <span className="text-xs text-[#64748B]">Incl. GST</span>
                 </div>
 
-                <p className="mt-3 text-sm leading-relaxed text-[#475569]">
-                  {product.description}
+                <p className="mt-2.5 text-sm leading-relaxed text-[#475569]">
+                  {product.shortDescription}
                 </p>
               </div>
 
               {/* Variant Selector */}
-              <div className="pt-4 border-t-2 border-[#111827]/12">
-                <div className="flex items-center justify-between mb-2.5">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#111827]">
+              <div className="pt-4 border-t border-[#111827]/12">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-semibold text-[#334155]">
                     {product.variants.label}
                   </span>
-                  <span className="text-xs font-semibold text-[#475569]">{selectedVariant}</span>
+                  <span className="text-xs font-medium text-[#64748B]">{selectedVariant}</span>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {product.variants.options.map((opt) => (
@@ -434,10 +409,10 @@ function ProductDetailModalContent({
                       key={opt}
                       type="button"
                       onClick={() => setSelectedVariant(opt)}
-                      className={`px-3.5 py-2 text-xs font-bold rounded-xl border-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`px-3.5 py-2 text-xs font-semibold rounded-lg border-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         selectedVariant === opt
                           ? 'bg-[#172554] text-[#F7F5EE] border-[#111827]'
-                          : 'bg-white text-[#111827] border-[#111827]/25 hover:border-[#111827]'
+                          : 'bg-white text-[#111827] border-[#CBD5E1] hover:border-[#111827]'
                       }`}
                     >
                       {opt}
@@ -446,91 +421,19 @@ function ProductDetailModalContent({
                 </div>
               </div>
 
-              {/* Smart Bulk Pricing & Quantity Recommender */}
-              {available && (
-                <div className="bg-white border-2 border-[#111827] rounded-2xl shadow-[4px_4px_0px_#111827] p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Calculator className="w-4 h-4 text-[#0F766E]" />
-                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#111827]">
-                        Smart Bulk Quantity Calculator
-                      </h3>
-                    </div>
-                    {bulk.totalSavings > 0 && (
-                      <span className="font-mono text-xs font-extrabold text-[#0F766E]">
-                        You save {formatINR(bulk.totalSavings)}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {slabs.map((slab) => {
-                      const slabUnit = Math.round(
-                        baseUnitPrice * (1 - slab.discountPercent / 100)
-                      );
-                      const isCurrentSlab = bulk.activeSlab?.minQty === slab.minQty;
-                      const withinStock = slab.minQty <= safeMaxStock;
-                      return (
-                        <button
-                          key={slab.minQty}
-                          type="button"
-                          disabled={!withinStock}
-                          onClick={() => setQuantity(slab.minQty)}
-                          className={`p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                            isCurrentSlab
-                              ? 'bg-[#D9F238] border-[#111827] text-[#111827]'
-                              : 'bg-[#F7F5EE] border-[#111827]/25 hover:border-[#111827] text-[#111827]'
-                          }`}
-                        >
-                          <p className="font-mono text-xs font-extrabold">
-                            {slab.minQty}+ {product.unitLabel ? `${product.unitLabel}s` : 'units'}
-                          </p>
-                          <p className="font-mono text-[11px] font-bold text-[#0F766E] mt-0.5">
-                            {formatINR(slabUnit)} · {slab.discountPercent}% off
-                          </p>
-                          {slab.label && (
-                            <p className="text-[10px] text-[#475569] truncate mt-0.5">
-                              {slab.label}
-                            </p>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {bulk.nextSlabHint && bulk.nextSlab && bulk.nextSlab.minQty <= safeMaxStock && (
-                    <div className="flex items-start justify-between gap-2 p-2.5 bg-[#E5D4FF]/60 border border-[#111827]/25 rounded-xl text-xs text-[#111827]">
-                      <div className="flex items-start gap-2">
-                        <Sparkles className="w-3.5 h-3.5 text-[#172554] shrink-0 mt-0.5" />
-                        <span className="leading-snug font-medium">{bulk.nextSlabHint}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setQuantity(bulk.nextSlab!.minQty)}
-                        className="px-2.5 py-1 bg-[#172554] text-[#D9F238] text-[11px] font-bold rounded-full whitespace-nowrap shrink-0 cursor-pointer hover:bg-[#0F766E]"
-                      >
-                        Apply {bulk.nextSlab.minQty}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Interactive Personalization & Print Studio Controls */}
+              {/* Personalization (Shown cleanly only when customizable) */}
               {product.customizable && (
-                <div className="pt-4 border-t-2 border-[#111827]/12 space-y-4">
-                  <div className="flex items-center justify-between gap-4">
-                    <div>
-                      <h3 className="text-sm font-bold text-[#111827]">
-                        Personalize Your Item
-                      </h3>
-                      <p className="text-xs text-[#475569] mt-0.5">
-                        {product.customizationFee
-                          ? `Optional monogram or dedication (+${formatINR(product.customizationFee)})`
-                          : 'Custom text, dedication, or logo upload included'}
-                      </p>
-                    </div>
-
+                <div className="pt-4 border-t border-[#111827]/12 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs font-bold text-[#111827]">
+                      Personalize Item
+                      {product.customizationFee ? (
+                        <span className="font-normal text-[#475569]">
+                          {' '}
+                          (+{formatINR(product.customizationFee)})
+                        </span>
+                      ) : null}
+                    </span>
                     {product.department === 'stationery' && (
                       <button
                         type="button"
@@ -539,66 +442,60 @@ function ProductDetailModalContent({
                           setEnableCustomization(next);
                           setViewMode(next ? 'preview' : 'studio');
                         }}
-                        className={`px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider rounded-full border-2 border-[#111827] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          enableCustomization
-                            ? 'bg-[#172554] text-[#F7F5EE]'
-                            : 'bg-white text-[#111827] hover:bg-[#D9F238]'
-                        }`}
+                        className="text-xs font-semibold text-[#1E40AF] hover:underline cursor-pointer"
                       >
-                        {enableCustomization ? 'Customizing' : 'Add Custom Text'}
+                        {enableCustomization ? 'Remove custom text' : '+ Add custom text'}
                       </button>
                     )}
                   </div>
 
                   {enableCustomization && (
-                    <div className="bg-white border-2 border-[#111827] rounded-xl p-4 space-y-4">
-                      <div>
-                        <label
-                          htmlFor="pdp-custom-text"
-                          className="block text-xs font-bold text-[#111827] mb-1.5"
-                        >
-                          Custom Headline, Name, or Quote
-                        </label>
-                        <input
-                          id="pdp-custom-text"
-                          type="text"
-                          maxLength={48}
-                          value={customText}
-                          onChange={(e) => {
-                            setCustomText(e.target.value);
-                            setViewMode('preview');
-                          }}
-                          placeholder="e.g. DESIGNED TO LAST or Happy Birthday Priya"
-                          className="w-full px-3.5 py-2.5 text-sm bg-[#F7F5EE] border-2 border-[#111827]/30 rounded-lg text-[#111827] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#1E40AF] focus:bg-white"
-                        />
+                    <div className="bg-white border border-[#CBD5E1] rounded-xl p-4 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label
+                            htmlFor="pdp-custom-text"
+                            className="block text-xs font-medium text-[#334155] mb-1"
+                          >
+                            Name / Headline
+                          </label>
+                          <input
+                            id="pdp-custom-text"
+                            type="text"
+                            maxLength={48}
+                            value={customText}
+                            onChange={(e) => {
+                              setCustomText(e.target.value);
+                              setViewMode('preview');
+                            }}
+                            placeholder="e.g. Priya Sharma"
+                            className="w-full px-3 py-2 text-xs bg-[#F7F5EE] border border-[#CBD5E1] rounded-lg text-[#111827] focus:outline-none focus:border-[#172554] focus:bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="pdp-custom-subtext"
+                            className="block text-xs font-medium text-[#334155] mb-1"
+                          >
+                            Second Line (Optional)
+                          </label>
+                          <input
+                            id="pdp-custom-subtext"
+                            type="text"
+                            maxLength={80}
+                            value={subText}
+                            onChange={(e) => {
+                              setSubText(e.target.value);
+                              setViewMode('preview');
+                            }}
+                            placeholder="Optional dedication"
+                            className="w-full px-3 py-2 text-xs bg-[#F7F5EE] border border-[#CBD5E1] rounded-lg text-[#111827] focus:outline-none focus:border-[#172554] focus:bg-white"
+                          />
+                        </div>
                       </div>
 
-                      <div>
-                        <label
-                          htmlFor="pdp-custom-subtext"
-                          className="block text-xs font-bold text-[#111827] mb-1.5"
-                        >
-                          Optional Second Line / Page-1 Dedication
-                        </label>
-                        <input
-                          id="pdp-custom-subtext"
-                          type="text"
-                          maxLength={80}
-                          value={subText}
-                          onChange={(e) => {
-                            setSubText(e.target.value);
-                            setViewMode('preview');
-                          }}
-                          placeholder="e.g. For all the ideas ahead — Love, Dhruv"
-                          className="w-full px-3.5 py-2.5 text-sm bg-[#F7F5EE] border-2 border-[#111827]/30 rounded-lg text-[#111827] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#1E40AF] focus:bg-white"
-                        />
-                      </div>
-
-                      <div>
-                        <span className="block text-xs font-bold text-[#111827] mb-1.5">
-                          Typography Style
-                        </span>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-1.5">
                           {FONT_STYLE_OPTIONS.map((font) => (
                             <button
                               key={font.id}
@@ -607,58 +504,53 @@ function ProductDetailModalContent({
                                 setFontStyle(font.id);
                                 setViewMode('preview');
                               }}
-                              className={`px-2.5 py-2 text-xs font-bold rounded-lg border-2 transition-colors whitespace-nowrap truncate cursor-pointer ${
+                              className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md border cursor-pointer ${
                                 fontStyle === font.id
-                                  ? 'bg-[#172554] text-[#F7F5EE] border-[#111827]'
-                                  : 'bg-[#F7F5EE] text-[#111827] border-[#111827]/20 hover:border-[#111827]'
+                                  ? 'bg-[#172554] text-white border-[#172554]'
+                                  : 'bg-[#F7F5EE] text-[#111827] border-[#CBD5E1]'
                               }`}
                             >
                               {font.label}
                             </button>
                           ))}
                         </div>
+
+                        <div className="flex items-center gap-2">
+                          {PRINT_COLOR_OPTIONS.map((color) => (
+                            <button
+                              key={color.id}
+                              type="button"
+                              onClick={() => {
+                                setInkColor(color.id);
+                                setViewMode('preview');
+                              }}
+                              title={color.label}
+                              aria-label={`Select ${color.label} ink`}
+                              className={`w-6 h-6 rounded-full border-2 flex items-center justify-center cursor-pointer ${
+                                inkColor === color.id
+                                  ? 'ring-2 ring-offset-1 ring-[#172554] border-[#111827]'
+                                  : 'border-[#CBD5E1]'
+                              }`}
+                              style={{ backgroundColor: color.hex }}
+                            >
+                              {inkColor === color.id && (
+                                <Check
+                                  className={`w-3 h-3 ${
+                                    color.id === 'chalk' ? 'text-[#111827]' : 'text-white'
+                                  }`}
+                                />
+                              )}
+                            </button>
+                          ))}
+                        </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                          <span className="block text-xs font-bold text-[#111827] mb-2">
-                            Ink / Foil Color
-                          </span>
-                          <div className="flex items-center gap-2.5">
-                            {PRINT_COLOR_OPTIONS.map((color) => (
-                              <button
-                                key={color.id}
-                                type="button"
-                                onClick={() => {
-                                  setInkColor(color.id);
-                                  setViewMode('preview');
-                                }}
-                                title={color.label}
-                                aria-label={`Select ${color.label} ink`}
-                                className={`w-7 h-7 rounded-full border-2 flex items-center justify-center transition-transform cursor-pointer ${
-                                  inkColor === color.id
-                                    ? 'ring-2 ring-offset-2 ring-[#1E40AF] scale-105 border-[#111827]'
-                                    : 'border-[#CBD5E1]'
-                                }`}
-                                style={{ backgroundColor: color.hex }}
-                              >
-                                {inkColor === color.id && (
-                                  <Check
-                                    className={`w-3.5 h-3.5 ${
-                                      color.id === 'chalk' ? 'text-[#111827]' : 'text-white'
-                                    }`}
-                                  />
-                                )}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                         {product.placements && product.placements.length > 0 && (
                           <div>
                             <label
                               htmlFor="pdp-placement"
-                              className="block text-xs font-bold text-[#111827] mb-1.5"
+                              className="block text-xs font-medium text-[#334155] mb-1"
                             >
                               Print Placement
                             </label>
@@ -669,7 +561,7 @@ function ProductDetailModalContent({
                                 setPlacement(e.target.value);
                                 setViewMode('preview');
                               }}
-                              className="w-full px-3 py-2 text-xs font-semibold bg-[#F7F5EE] border-2 border-[#111827]/30 rounded-lg text-[#111827] focus:outline-none focus:border-[#1E40AF]"
+                              className="w-full px-3 py-2 text-xs bg-[#F7F5EE] border border-[#CBD5E1] rounded-lg text-[#111827] focus:outline-none focus:border-[#172554]"
                             >
                               {product.placements.map((pl) => (
                                 <option key={pl} value={pl}>
@@ -679,58 +571,55 @@ function ProductDetailModalContent({
                             </select>
                           </div>
                         )}
-                      </div>
 
-                      <div>
-                        <span className="block text-xs font-bold text-[#111827] mb-1.5">
-                          Upload Logo or Artwork (Optional PNG / JPG)
-                        </span>
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          onChange={handleFileUpload}
-                          className="hidden"
-                        />
-                        {uploadedArtwork ? (
-                          <div className="flex items-center justify-between gap-3 px-3 py-2 bg-[#F7F5EE] border-2 border-[#111827]/25 rounded-lg">
-                            <span className="text-xs font-medium text-[#111827] truncate">
-                              {uploadedFileName || 'Custom artwork attached'}
-                            </span>
+                        <div>
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={handleFileUpload}
+                            className="hidden"
+                          />
+                          {uploadedArtwork ? (
+                            <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#F7F5EE] border border-[#CBD5E1] rounded-lg text-xs">
+                              <span className="truncate text-[#111827]">
+                                {uploadedFileName || 'Artwork attached'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setUploadedArtwork(null);
+                                  setUploadedFileName(null);
+                                  if (fileInputRef.current) fileInputRef.current.value = '';
+                                }}
+                                aria-label="Remove artwork"
+                                className="text-[#B91C1C] cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => {
-                                setUploadedArtwork(null);
-                                setUploadedFileName(null);
-                                if (fileInputRef.current) fileInputRef.current.value = '';
-                              }}
-                              className="inline-flex items-center gap-1 text-xs font-bold text-[#991B1B] hover:underline shrink-0 cursor-pointer"
+                              onClick={() => fileInputRef.current?.click()}
+                              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#111827] bg-[#F7F5EE] border border-dashed border-[#94A3B8] hover:border-[#172554] rounded-lg cursor-pointer"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Remove</span>
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>Upload Logo / Photo</span>
                             </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-[#111827] bg-[#F7F5EE] border-2 border-dashed border-[#111827]/40 hover:border-[#1E40AF] hover:bg-[#DBEAFE]/40 rounded-lg transition-colors cursor-pointer"
-                          >
-                            <Upload className="w-4 h-4" />
-                            <span>Choose Image to Preview on Product</span>
-                          </button>
-                        )}
+                          )}
+                        </div>
                       </div>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* Quantity Controls & Primary Purchase CTAs */}
-              <div className="pt-4 border-t-2 border-[#111827]/12 space-y-4">
+              {/* Quantity & Focused Action Buttons */}
+              <div className="pt-4 border-t border-[#111827]/12 space-y-4">
                 {available ? (
                   <>
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="inline-flex items-center border-2 border-[#111827] rounded-xl bg-white overflow-hidden">
                         <button
                           type="button"
@@ -753,13 +642,11 @@ function ProductDetailModalContent({
                             setQuantity(val);
                           }}
                           aria-label="Quantity"
-                          className="w-16 text-center font-mono text-sm font-bold text-[#111827] tabular-nums focus:outline-none"
+                          className="w-14 text-center font-mono text-sm font-bold text-[#111827] tabular-nums focus:outline-none"
                         />
                         <button
                           type="button"
-                          onClick={() =>
-                            setQuantity((q) => Math.min(safeMaxStock, q + 1))
-                          }
+                          onClick={() => setQuantity((q) => Math.min(safeMaxStock, q + 1))}
                           aria-label="Increase quantity"
                           className="w-9 h-10 flex items-center justify-center text-[#111827] hover:bg-[#F7F5EE] cursor-pointer"
                         >
@@ -767,215 +654,265 @@ function ProductDetailModalContent({
                         </button>
                       </div>
 
-                      {quickQtyPresets.length > 1 && (
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {quickQtyPresets.map((preset) => (
-                            <button
-                              key={preset}
-                              type="button"
-                              onClick={() => setQuantity(preset)}
-                              className={`px-2.5 py-1 text-[11px] font-mono font-bold rounded-full border-2 cursor-pointer transition-colors ${
-                                effectiveQty === preset
-                                  ? 'bg-[#172554] text-[#D9F238] border-[#111827]'
-                                  : 'bg-white text-[#111827] border-[#111827]/25 hover:border-[#111827]'
-                              }`}
-                            >
-                              ×{preset}
-                            </button>
-                          ))}
-                        </div>
-                      )}
+                      {bulk.nextSlab && bulk.nextSlab.minQty <= safeMaxStock ? (
+                        <button
+                          type="button"
+                          onClick={() => setQuantity(bulk.nextSlab!.minQty)}
+                          className="text-xs font-semibold text-[#0F766E] hover:underline cursor-pointer"
+                        >
+                          Buy {bulk.nextSlab.minQty}+ to save {bulk.nextSlab.discountPercent}% →
+                        </button>
+                      ) : bulk.totalSavings > 0 ? (
+                        <span className="text-xs font-semibold text-[#0F766E] font-mono tabular-nums">
+                          Saving {formatINR(bulk.totalSavings)}
+                        </span>
+                      ) : null}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={handleDirectBuy}
+                        className="tactile-btn min-h-[46px] px-5 text-xs font-bold text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer"
+                      >
+                        Order Now · {formatINR(bulk.totalPrice)}
+                      </button>
+
                       <button
                         type="button"
                         onClick={handleAdd}
-                        className="tactile-btn sm:flex-1 sm:min-w-[180px] min-h-[46px] px-5 inline-flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer"
+                        className="tactile-btn-lime min-h-[46px] px-5 inline-flex items-center justify-center gap-2 text-xs font-bold text-[#111827] bg-[#D9F238] hover:bg-white rounded-full cursor-pointer"
                       >
                         {addedFeedback ? (
                           <>
                             <Check className="w-4 h-4 shrink-0" />
-                            <span>Added to Store Cart</span>
+                            <span>Added to Cart</span>
                           </>
                         ) : (
                           <>
                             <ShoppingBag className="w-4 h-4 shrink-0" />
-                            <span>Add to Cart · {formatINR(bulk.totalPrice)}</span>
+                            <span>Add to Cart</span>
                           </>
                         )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleDirectBuy}
-                        className="tactile-btn-lime min-h-[46px] px-6 text-xs font-bold uppercase tracking-wider text-[#111827] bg-[#D9F238] hover:bg-[#E5D4FF] rounded-full whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        Buy Now
                       </button>
                     </div>
                   </>
                 ) : (
-                  <div className="p-4 bg-[#FEF2F2] border-2 border-[#B91C1C] rounded-xl text-sm text-[#991B1B] font-semibold">
-                    This item is currently out of stock. Check back soon or explore similar items in this store.
-                  </div>
+                  <p className="text-sm text-[#991B1B] font-semibold">
+                    Currently out of stock.
+                  </p>
                 )}
 
-                {/* Delivery & Assurance Strip */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-[#475569] pt-1">
-                  <div className="flex items-start gap-2.5">
-                    <Truck className="w-4 h-4 text-[#172554] shrink-0 mt-0.5" />
-                    <span>
-                      Same-day Gwalior / Est. pan-India by{' '}
-                      <strong className="text-[#111827]">
-                        {getEstimatedDeliveryDate(product.customizable ? 4 : 3)}
-                      </strong>
-                      .
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2.5">
-                    <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0 mt-0.5" />
-                    <span>
-                      GST invoice, UPI &amp; COD available. {returnWindowDays}-day replacement.
-                    </span>
-                  </div>
-                </div>
+                <p className="text-xs text-[#64748B]">
+                  GST invoice included · Direct UPI (0% fee) &amp; COD · {returnWindowDays}-day replacement
+                </p>
               </div>
+            </div>
+          </div>
 
-              {/* Verified Customer Photo Reviews */}
-              <div className="pt-5 border-t-2 border-[#111827]/12 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-extrabold text-[#111827]">
-                    Verified Customer Reviews ({visibleReviews.length})
-                  </h3>
+          {/* Clean Tabbed Secondary Details (Specs, Bulk Rates, Reviews) */}
+          <div className="pt-5 border-t border-[#111827]/15">
+            <div
+              role="tablist"
+              aria-label="Product details tabs"
+              className="inline-flex items-center gap-1 p-1 bg-white border border-[#CBD5E1] rounded-lg mb-4"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'specs'}
+                onClick={() => setActiveTab('specs')}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  activeTab === 'specs'
+                    ? 'bg-[#172554] text-white'
+                    : 'text-[#475569] hover:text-[#111827]'
+                }`}
+              >
+                Details &amp; Specs
+              </button>
+              {slabs.length > 0 && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'bulk'}
+                  onClick={() => setActiveTab('bulk')}
+                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                    activeTab === 'bulk'
+                      ? 'bg-[#172554] text-white'
+                      : 'text-[#475569] hover:text-[#111827]'
+                  }`}
+                >
+                  Bulk Rates
+                </button>
+              )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'reviews'}
+                onClick={() => setActiveTab('reviews')}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  activeTab === 'reviews'
+                    ? 'bg-[#172554] text-white'
+                    : 'text-[#475569] hover:text-[#111827]'
+                }`}
+              >
+                Reviews ({visibleReviews.length})
+              </button>
+            </div>
+
+            {activeTab === 'specs' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-sm">
+                <p className="lg:col-span-6 text-[#475569] leading-relaxed">
+                  {product.description}
+                </p>
+                <dl className="lg:col-span-6 divide-y divide-[#111827]/10">
+                  {product.specs.map((spec) => (
+                    <div key={spec.label} className="py-2 first:pt-0 flex justify-between gap-4">
+                      <dt className="text-[#64748B] shrink-0">{spec.label}</dt>
+                      <dd className="text-[#111827] font-semibold text-right">{spec.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
+
+            {activeTab === 'bulk' && slabs.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {slabs.map((slab) => {
+                  const slabUnit = Math.round(
+                    baseUnitPrice * (1 - slab.discountPercent / 100)
+                  );
+                  const isCurrentSlab = bulk.activeSlab?.minQty === slab.minQty;
+                  const withinStock = slab.minQty <= safeMaxStock;
+                  return (
+                    <button
+                      key={slab.minQty}
+                      type="button"
+                      disabled={!withinStock}
+                      onClick={() => setQuantity(slab.minQty)}
+                      className={`p-3.5 rounded-xl border-2 text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        isCurrentSlab
+                          ? 'bg-[#D9F238] border-[#111827] text-[#111827]'
+                          : 'bg-white border-[#CBD5E1] hover:border-[#111827] text-[#111827]'
+                      }`}
+                    >
+                      <p className="font-mono text-sm font-bold">
+                        {slab.minQty}+ {product.unitLabel ? `${product.unitLabel}s` : 'units'}
+                      </p>
+                      <p className="font-mono text-xs font-bold text-[#0F766E] mt-1">
+                        {formatINR(slabUnit)} each · {slab.discountPercent}% off
+                      </p>
+                      {slab.label && (
+                        <p className="text-xs text-[#475569] mt-0.5 truncate">{slab.label}</p>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {activeTab === 'reviews' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs text-[#475569]">
+                    Verified buyer feedback for {product.name}
+                  </p>
                   {onAddReview && (
                     <button
                       type="button"
                       onClick={() => setReviewFormOpen((prev) => !prev)}
-                      className="px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider text-[#111827] bg-white hover:bg-[#D9F238] border-2 border-[#111827] rounded-full transition-colors cursor-pointer"
+                      className="px-3.5 py-1.5 text-xs font-semibold text-[#111827] bg-white hover:bg-[#D9F238] border border-[#111827] rounded-full cursor-pointer"
                     >
-                      {reviewFormOpen ? 'Cancel' : 'Write a Photo Review'}
+                      {reviewFormOpen ? 'Cancel' : 'Write a Review'}
                     </button>
                   )}
                 </div>
 
                 {reviewSubmitted && (
-                  <p className="text-xs font-bold text-[#0F766E] bg-[#F0FDFA] border-2 border-[#0F766E] rounded-xl px-3 py-2">
-                    Thank you! Your review has been published to True Colors.
+                  <p className="text-xs font-semibold text-[#0F766E]">
+                    Thank you! Your review is now live.
                   </p>
                 )}
 
                 {reviewFormOpen && onAddReview && (
                   <form
                     onSubmit={handleSubmitReview}
-                    className="bg-white border-2 border-[#111827] rounded-xl p-4 space-y-3 shadow-[3px_3px_0px_#111827]"
+                    className="bg-white border border-[#CBD5E1] rounded-xl p-4 space-y-3"
                   >
-                    <div>
-                      <span className="block text-xs font-bold text-[#111827] mb-1.5">
-                        Your Rating
+                    <div className="flex items-center gap-1.5">
+                      {[1, 2, 3, 4, 5].map((starVal) => (
+                        <button
+                          key={starVal}
+                          type="button"
+                          onClick={() => setReviewRating(starVal)}
+                          aria-label={`Rate ${starVal} out of 5`}
+                          className="p-0.5 cursor-pointer"
+                        >
+                          <Star
+                            className={`w-5 h-5 ${
+                              starVal <= reviewRating
+                                ? 'fill-[#0F766E] text-[#0F766E]'
+                                : 'text-[#CBD5E1]'
+                            }`}
+                          />
+                        </button>
+                      ))}
+                      <span className="ml-1 font-mono text-xs font-semibold text-[#111827]">
+                        {reviewRating}.0 / 5
                       </span>
-                      <div className="flex items-center gap-1.5">
-                        {[1, 2, 3, 4, 5].map((starVal) => (
-                          <button
-                            key={starVal}
-                            type="button"
-                            onClick={() => setReviewRating(starVal)}
-                            aria-label={`Rate ${starVal} out of 5`}
-                            className="p-1 cursor-pointer"
-                          >
-                            <Star
-                              className={`w-5 h-5 transition-colors ${
-                                starVal <= reviewRating
-                                  ? 'fill-[#0F766E] text-[#0F766E]'
-                                  : 'text-[#CBD5E1]'
-                              }`}
-                            />
-                          </button>
-                        ))}
-                        <span className="ml-1 font-mono text-xs font-bold text-[#111827]">
-                          {reviewRating}.0 / 5
-                        </span>
-                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label
-                          htmlFor="rev-author"
-                          className="block text-xs font-bold text-[#111827] mb-1"
-                        >
-                          Your Name *
-                        </label>
-                        <input
-                          id="rev-author"
-                          type="text"
-                          required
-                          value={reviewAuthor}
-                          onChange={(e) => setReviewAuthor(e.target.value)}
-                          placeholder="e.g. Rohan Deshmukh"
-                          className="w-full px-3 py-2 text-xs bg-[#F7F5EE] border-2 border-[#111827] rounded-lg text-[#111827] focus:outline-none focus:bg-white"
-                        />
-                      </div>
-                      <div>
-                        <label
-                          htmlFor="rev-city"
-                          className="block text-xs font-bold text-[#111827] mb-1"
-                        >
-                          City
-                        </label>
-                        <input
-                          id="rev-city"
-                          type="text"
-                          value={reviewCity}
-                          onChange={(e) => setReviewCity(e.target.value)}
-                          placeholder="e.g. Gwalior, Bhopal"
-                          className="w-full px-3 py-2 text-xs bg-[#F7F5EE] border-2 border-[#111827] rounded-lg text-[#111827] focus:outline-none focus:bg-white"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="rev-comment"
-                        className="block text-xs font-bold text-[#111827] mb-1"
-                      >
-                        Your Review *
-                      </label>
-                      <textarea
-                        id="rev-comment"
-                        rows={3}
-                        required
-                        maxLength={320}
-                        value={reviewComment}
-                        onChange={(e) => setReviewComment(e.target.value)}
-                        placeholder="Share how the paper quality, print finish, or gift hamper turned out..."
-                        className="w-full px-3 py-2 text-xs bg-[#F7F5EE] border-2 border-[#111827] rounded-lg text-[#111827] focus:outline-none focus:bg-white"
-                      />
-                    </div>
-
-                    {/* Photo Attachment for Customer Reviews */}
-                    <div>
-                      <span className="block text-xs font-bold text-[#111827] mb-1.5">
-                        Attach Product Photos (Optional · up to 2 photos)
-                      </span>
                       <input
-                        ref={reviewPhotoInputRef}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        multiple
-                        onChange={handleReviewPhotosUpload}
-                        className="hidden"
+                        type="text"
+                        required
+                        value={reviewAuthor}
+                        onChange={(e) => setReviewAuthor(e.target.value)}
+                        placeholder="Your name *"
+                        aria-label="Your name"
+                        className="w-full px-3 py-2 text-xs bg-[#F7F5EE] border border-[#CBD5E1] rounded-lg text-[#111827]"
                       />
-                      <div className="flex flex-wrap items-center gap-2.5">
+                      <input
+                        type="text"
+                        value={reviewCity}
+                        onChange={(e) => setReviewCity(e.target.value)}
+                        placeholder="City (e.g. Gwalior)"
+                        aria-label="City"
+                        className="w-full px-3 py-2 text-xs bg-[#F7F5EE] border border-[#CBD5E1] rounded-lg text-[#111827]"
+                      />
+                    </div>
+
+                    <textarea
+                      rows={3}
+                      required
+                      maxLength={320}
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder="Share your feedback..."
+                      aria-label="Your review"
+                      className="w-full px-3 py-2 text-xs bg-[#F7F5EE] border border-[#CBD5E1] rounded-lg text-[#111827]"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <input
+                          ref={reviewPhotoInputRef}
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          multiple
+                          onChange={handleReviewPhotosUpload}
+                          className="hidden"
+                        />
                         {reviewPhotos.map((src, idx) => (
                           <div
                             key={idx}
-                            className="relative w-16 h-16 rounded-lg overflow-hidden border-2 border-[#111827]"
+                            className="relative w-11 h-11 rounded-lg overflow-hidden border border-[#111827]"
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={src}
                               alt={`Review attachment ${idx + 1}`}
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
                             <button
@@ -984,77 +921,67 @@ function ProductDetailModalContent({
                                 setReviewPhotos((prev) => prev.filter((_, i) => i !== idx))
                               }
                               aria-label="Remove review photo"
-                              className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-[#111827] text-white flex items-center justify-center cursor-pointer"
+                              className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-[#111827] text-white flex items-center justify-center cursor-pointer"
                             >
-                              <X className="w-3 h-3" />
+                              <X className="w-2.5 h-2.5" />
                             </button>
                           </div>
                         ))}
-
                         {reviewPhotos.length < 2 && (
                           <button
                             type="button"
                             onClick={() => reviewPhotoInputRef.current?.click()}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-[#F7F5EE] border-2 border-dashed border-[#111827]/50 hover:border-[#1E40AF] rounded-lg cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#F7F5EE] border border-dashed border-[#94A3B8] rounded-lg cursor-pointer"
                           >
                             <Camera className="w-3.5 h-3.5" />
                             <span>Add Photo</span>
                           </button>
                         )}
                       </div>
-                      {reviewPhotoError && (
-                        <p className="text-[11px] font-bold text-[#B91C1C] mt-1">
-                          {reviewPhotoError}
-                        </p>
-                      )}
+
+                      <button
+                        type="submit"
+                        className="tactile-btn px-4 py-2 text-xs font-bold text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer"
+                      >
+                        Publish Review
+                      </button>
                     </div>
 
-                    <button
-                      type="submit"
-                      className="tactile-btn px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer"
-                    >
-                      Publish Review
-                    </button>
+                    {reviewPhotoError && (
+                      <p className="text-xs text-[#B91C1C]">{reviewPhotoError}</p>
+                    )}
                   </form>
                 )}
 
                 {visibleReviews.length > 0 ? (
-                  <div className="space-y-4">
+                  <div className="divide-y divide-[#111827]/10">
                     {visibleReviews.map((rev) => (
-                      <div
-                        key={rev.id}
-                        className="pb-4 border-b border-[#111827]/12 last:border-b-0 last:pb-0"
-                      >
+                      <div key={rev.id} className="py-3 first:pt-0 last:pb-0">
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-bold text-[#111827]">
-                            {rev.author} ·{' '}
-                            <span className="font-normal text-[#475569]">{rev.role}</span>
+                          <span className="font-semibold text-[#111827]">
+                            {rev.author} · <span className="font-normal text-[#64748B]">{rev.role}</span>
                           </span>
-                          <span className="inline-flex items-center gap-1 text-[#0F766E] font-mono font-bold shrink-0">
-                            <Star className="w-3 h-3 fill-[#0F766E] text-[#0F766E]" />
-                            {rev.rating.toFixed(1)}
-                            <span className="text-[#64748B] font-sans font-normal ml-1">
-                              · {rev.date}
-                            </span>
+                          <span className="font-mono text-[#0F766E] font-semibold shrink-0">
+                            {rev.rating.toFixed(1)} ★ ·{' '}
+                            <span className="text-[#64748B] font-sans font-normal">{rev.date}</span>
                           </span>
                         </div>
-                        <p className="mt-1.5 text-sm text-[#475569] leading-relaxed">
-                          {rev.comment}
-                        </p>
+                        <p className="mt-1 text-sm text-[#475569] leading-relaxed">{rev.comment}</p>
                         {rev.photos && rev.photos.length > 0 && (
-                          <div className="mt-2.5 flex items-center gap-2">
+                          <div className="mt-2 flex items-center gap-2">
                             {rev.photos.map((photoSrc, pIdx) => (
                               <button
                                 key={pIdx}
                                 type="button"
                                 onClick={() => setLightboxPhoto(photoSrc)}
-                                className="w-16 h-16 rounded-lg overflow-hidden border-2 border-[#111827] hover:scale-105 transition-transform cursor-pointer"
+                                className="w-14 h-14 rounded-lg overflow-hidden border border-[#111827] cursor-pointer"
                                 aria-label={`View customer photo ${pIdx + 1}`}
                               >
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
                                   src={photoSrc}
                                   alt={`Customer review by ${rev.author}`}
+                                  referrerPolicy="no-referrer"
                                   className="w-full h-full object-cover"
                                 />
                               </button>
@@ -1065,12 +992,10 @@ function ProductDetailModalContent({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-[#64748B]">
-                    No reviews yet for this item. Be the first buyer to upload a photo &amp; review!
-                  </p>
+                  <p className="text-xs text-[#64748B]">No reviews yet for this item.</p>
                 )}
               </div>
-            </div>
+            )}
           </div>
         </div>
       </motion.div>
@@ -1094,6 +1019,7 @@ function ProductDetailModalContent({
             <img
               src={lightboxPhoto}
               alt="Customer review photo enlarged"
+              referrerPolicy="no-referrer"
               className="max-w-full max-h-[82vh] rounded-2xl border-2 border-[#F7F5EE] object-contain"
             />
           </div>

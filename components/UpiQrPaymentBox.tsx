@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import {
   QrCode,
   Copy,
@@ -10,9 +10,17 @@ import {
   X,
   ShieldCheck,
   Info,
+  AlertCircle,
+  CheckCircle2,
 } from 'lucide-react';
 import { formatINR, type UpiPaymentConfig } from '@/lib/catalog';
 import { compressImageFile } from '@/lib/store-client';
+import {
+  buildSafeUpiUri,
+  isSafeRasterDataUrl,
+  isValidUpiVpa,
+  validateUtrNumber,
+} from '@/lib/upi-validation';
 
 interface UpiQrPaymentBoxProps {
   upiConfig: UpiPaymentConfig;
@@ -22,6 +30,9 @@ interface UpiQrPaymentBoxProps {
   onChangeUtr: (next: string) => void;
   proofImage: string | null;
   onChangeProofImage: (next: string | null) => void;
+  existingUtrs?: string[];
+  paymentConfirmed: boolean;
+  onChangePaymentConfirmed: (next: boolean) => void;
 }
 
 export default function UpiQrPaymentBox({
@@ -32,20 +43,32 @@ export default function UpiQrPaymentBox({
   onChangeUtr,
   proofImage,
   onChangeProofImage,
+  existingUtrs = [],
+  paymentConfirmed,
+  onChangePaymentConfirmed,
 }: UpiQrPaymentBoxProps) {
   const [dynamicQrDataUrl, setDynamicQrDataUrl] = useState<string>('');
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const safeUpiId = upiConfig.upiId.trim() || 'truecolorsgwalior@okaxis';
+  const safeUpiId = isValidUpiVpa(upiConfig.upiId)
+    ? upiConfig.upiId.trim()
+    : 'truecolorsgwalior@okaxis';
   const safePayee = upiConfig.payeeName.trim() || 'True Colors Gwalior';
-  const useStaticQr =
-    upiConfig.mode === 'static' && Boolean(upiConfig.staticQrDataUrl);
+  const hasSafeStaticQr = isSafeRasterDataUrl(upiConfig.staticQrDataUrl);
+  const useStaticQr = upiConfig.mode === 'static' && hasSafeStaticQr;
 
-  const upiUri = `upi://pay?pa=${encodeURIComponent(safeUpiId)}&pn=${encodeURIComponent(
-    safePayee
-  )}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Order ${orderRef}`)}`;
+  const upiUri = useMemo(
+    () =>
+      buildSafeUpiUri({
+        upiId: safeUpiId,
+        payeeName: safePayee,
+        amount,
+        orderRef,
+      }),
+    [safeUpiId, safePayee, amount, orderRef]
+  );
 
   useEffect(() => {
     if (useStaticQr) return;
@@ -63,7 +86,7 @@ export default function UpiQrPaymentBox({
         })
       )
       .then((url) => {
-        if (active) setDynamicQrDataUrl(url);
+        if (active && isSafeRasterDataUrl(url)) setDynamicQrDataUrl(url);
       })
       .catch(() => {
         if (active) setDynamicQrDataUrl('');
@@ -88,6 +111,9 @@ export default function UpiQrPaymentBox({
     setUploadError('');
     try {
       const compressed = await compressImageFile(file, 720, 0.78);
+      if (!isSafeRasterDataUrl(compressed)) {
+        throw new Error('Only JPG, PNG, or WebP screenshots are accepted.');
+      }
       onChangeProofImage(compressed);
     } catch (err) {
       setUploadError(
@@ -98,23 +124,39 @@ export default function UpiQrPaymentBox({
     }
   };
 
-  const utrDigits = utrValue.replace(/\D/g, '');
-  const utrValid = utrDigits.length === 12;
+  const utrCheck = useMemo(
+    () => validateUtrNumber(utrValue, existingUtrs),
+    [utrValue, existingUtrs]
+  );
+  const utrDigits = utrCheck.cleaned;
+  const utrValid = utrCheck.valid;
+  const showUtrError = utrDigits.length === 12 && !utrValid;
 
   return (
     <div className="mt-3 rounded-xl border-2 border-[#111827] bg-[#F7F5EE] p-4 space-y-4">
       {/* Header Row */}
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-extrabold text-[#111827] flex items-center gap-1.5">
-            <QrCode className="w-4 h-4 text-[#0F766E] shrink-0" aria-hidden="true" />
-            <span>
-              {useStaticQr
-                ? 'Scan Shop UPI QR & Enter Amount'
-                : 'Scan Direct UPI QR (Amount Pre-Filled)'}
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs font-extrabold text-[#111827] flex items-center gap-1.5">
+              <QrCode className="w-4 h-4 text-[#0F766E] shrink-0" aria-hidden="true" />
+              <span>
+                {useStaticQr
+                  ? 'Scan Shop UPI QR & Enter Amount'
+                  : 'Scan Direct UPI QR (Amount Pre-Filled)'}
+              </span>
+            </p>
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                useStaticQr
+                  ? 'bg-[#172554] text-[#D9F238]'
+                  : 'bg-[#0F766E] text-white'
+              }`}
+            >
+              {useStaticQr ? 'Static Counter QR' : 'Dynamic QR · 0% Fee'}
             </span>
-          </p>
-          <p className="text-[11px] text-[#475569] mt-0.5 leading-relaxed">
+          </div>
+          <p className="text-[11px] text-[#475569] mt-1 leading-relaxed">
             {upiConfig.instructions}
           </p>
         </div>
@@ -179,9 +221,14 @@ export default function UpiQrPaymentBox({
             </div>
           </div>
 
-          {useStaticQr && (
+          {useStaticQr ? (
             <p className="text-[11px] font-semibold text-[#172554] bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg px-2.5 py-1.5">
-              Please enter exact amount <strong className="font-mono">{formatINR(amount)}</strong> in your UPI app.
+              Enter exact amount <strong className="font-mono">{formatINR(amount)}</strong> in your UPI app before confirming.
+            </p>
+          ) : (
+            <p className="text-[11px] font-semibold text-[#0F766E] bg-[#F0FDFA] border border-[#99F6E4] rounded-lg px-2.5 py-1.5">
+              Order Ref <strong className="font-mono">{orderRef}</strong> &amp; amount{' '}
+              <strong className="font-mono">{formatINR(amount)}</strong> are pre-filled.
             </p>
           )}
 
@@ -195,18 +242,19 @@ export default function UpiQrPaymentBox({
         </div>
       </div>
 
-      {/* Step 2: Enter 12-Digit UTR Number */}
+      {/* Step 2: Enter 12-Digit UTR Number with Real-Time Validation */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <label
-            htmlFor="co-upi-utr"
-            className="text-xs font-bold text-[#111827]"
-          >
-            Enter 12-Digit UTR / UPI Ref Number *
+          <label htmlFor="co-upi-utr" className="text-xs font-bold text-[#111827]">
+            Step 2: Enter 12-Digit UTR / UPI Ref Number *
           </label>
           <span
             className={`font-mono text-[11px] tabular-nums font-bold ${
-              utrValid ? 'text-[#0F766E]' : 'text-[#64748B]'
+              utrValid
+                ? 'text-[#0F766E]'
+                : showUtrError
+                  ? 'text-[#B91C1C]'
+                  : 'text-[#64748B]'
             }`}
           >
             {utrDigits.length}/12 digits
@@ -216,20 +264,76 @@ export default function UpiQrPaymentBox({
           id="co-upi-utr"
           type="text"
           inputMode="numeric"
+          autoComplete="off"
           maxLength={12}
           value={utrDigits}
-          onChange={(e) => onChangeUtr(e.target.value.replace(/\D/g, '').slice(0, 12))}
+          onChange={(e) => {
+            const next = e.target.value.replace(/\D/g, '').slice(0, 12);
+            onChangeUtr(next);
+            if (next.length < 12 && paymentConfirmed) {
+              onChangePaymentConfirmed(false);
+            }
+          }}
+          aria-invalid={showUtrError}
           placeholder="e.g. 432819045612"
-          className="w-full px-3.5 py-2.5 text-sm font-mono tracking-wider bg-white border-2 border-[#111827] rounded-lg text-[#111827] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+          className={`w-full px-3.5 py-2.5 text-sm font-mono tracking-wider bg-white border-2 rounded-lg text-[#111827] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 ${
+            utrValid
+              ? 'border-[#0F766E] focus:ring-[#0F766E]'
+              : showUtrError
+                ? 'border-[#B91C1C] focus:ring-[#B91C1C]'
+                : 'border-[#111827] focus:ring-[#0F766E]'
+          }`}
         />
-        <p className="text-[11px] text-[#475569] flex items-start gap-1.5">
-          <Info className="w-3.5 h-3.5 text-[#0F766E] shrink-0 mt-0.5" aria-hidden="true" />
-          <span>
-            Find the 12-digit UTR / Ref ID in your payment receipt. We match it in our bank
-            app and confirm your order right away.
-          </span>
-        </p>
+
+        {utrValid && (
+          <p className="text-[11px] font-bold text-[#0F766E] flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Valid 12-digit UTR format ready for shopkeeper bank verification.</span>
+          </p>
+        )}
+
+        {showUtrError && utrCheck.error && (
+          <p
+            role="alert"
+            className="text-[11px] font-bold text-[#B91C1C] flex items-start gap-1.5"
+          >
+            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{utrCheck.error}</span>
+          </p>
+        )}
+
+        {!utrValid && !showUtrError && (
+          <p className="text-[11px] text-[#475569] flex items-start gap-1.5">
+            <Info className="w-3.5 h-3.5 text-[#0F766E] shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              Find the 12-digit UTR / Ref ID in your UPI payment receipt. We match it in our
+              bank app and confirm your order right away.
+            </span>
+          </p>
+        )}
       </div>
+
+      {/* Step 3: Explicit Payment Confirmation Checkbox */}
+      <label
+        className={`flex items-start gap-2.5 p-3 rounded-lg border-2 cursor-pointer transition-colors ${
+          paymentConfirmed && utrValid
+            ? 'bg-[#F0FDFA] border-[#0F766E]'
+            : 'bg-white border-[#CBD5E1] hover:border-[#111827]'
+        }`}
+      >
+        <input
+          type="checkbox"
+          checked={paymentConfirmed}
+          disabled={!utrValid}
+          onChange={(e) => onChangePaymentConfirmed(e.target.checked)}
+          className="mt-0.5 w-4 h-4 accent-[#0F766E] rounded shrink-0 disabled:opacity-40"
+        />
+        <span className="text-xs leading-relaxed text-[#111827]">
+          <strong>Step 3: Confirm Transfer</strong> — I have paid{' '}
+          <strong className="font-mono">{formatINR(amount)}</strong> to{' '}
+          <strong>{safePayee}</strong> and verified the 12-digit UTR number above.
+        </span>
+      </label>
 
       {/* Optional Payment Screenshot Upload */}
       <div className="space-y-2">
@@ -256,7 +360,7 @@ export default function UpiQrPaymentBox({
           )}
         </div>
 
-        {proofImage && (
+        {proofImage && isSafeRasterDataUrl(proofImage) && (
           <div className="flex items-center justify-between gap-3 p-2.5 bg-white border border-[#CBD5E1] rounded-lg">
             <div className="flex items-center gap-2.5 min-w-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -291,7 +395,8 @@ export default function UpiQrPaymentBox({
         <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0" aria-hidden="true" />
         <span>
           <strong>0% gateway fee:</strong> Your order logs as{' '}
-          <strong>Pending Verification</strong> until True Colors confirms your payment.
+          <strong>Pending Verification</strong> until True Colors matches your UTR in their
+          bank app.
         </span>
       </div>
     </div>

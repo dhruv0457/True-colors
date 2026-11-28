@@ -85,6 +85,8 @@ import {
   updateOrderPaymentStatusAcrossStores,
   updateOrderStatusAcrossStores,
 } from '@/lib/store-client';
+import { isSafeRasterDataUrl, isValidUpiVpa } from '@/lib/upi-validation';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 
 function createProductId(): string {
   return `custom-${Date.now()}`;
@@ -139,11 +141,13 @@ export default function ShopkeeperPortal() {
 
   // Inventory filters & inline slab editor state
   const [inventorySearch, setInventorySearch] = useState('');
+  const debouncedInventorySearch = useDebouncedValue(inventorySearch, 180);
   const [inventoryStoreFilter, setInventoryStoreFilter] = useState<'all' | Department>('all');
   const [inventoryFilter, setInventoryFilter] = useState<'all' | 'in-stock' | 'out-of-stock'>(
     'all'
   );
   const [expandedSlabProductId, setExpandedSlabProductId] = useState<string | null>(null);
+  const [upiValidationError, setUpiValidationError] = useState('');
 
   // Orders filter & UPI payment receipt lightbox
   const [orderStoreFilter, setOrderStoreFilter] = useState<'all' | Department>('all');
@@ -598,29 +602,74 @@ export default function ShopkeeperPortal() {
     }
   };
 
-  const handleSaveDesign = (nextDesign: StorefrontDesignConfig, message?: string) => {
-    setDesignDraft(nextDesign);
-    saveStoredDesign(nextDesign);
+  const handleSaveDesign = (nextDesign: StorefrontDesignConfig, message?: string): boolean => {
+    const trimmedUpiId = nextDesign.upi.upiId.trim();
+    const trimmedPayee = nextDesign.upi.payeeName.trim();
+
+    if (!isValidUpiVpa(trimmedUpiId)) {
+      const err = 'Enter a valid Merchant UPI ID (for example: truecolorsgwalior@okaxis).';
+      setUpiValidationError(err);
+      notify(err);
+      return false;
+    }
+
+    if (trimmedPayee.length < 2) {
+      const err = 'Enter a valid Payee / Account Name for UPI checkout.';
+      setUpiValidationError(err);
+      notify(err);
+      return false;
+    }
+
+    if (nextDesign.upi.mode === 'static' && !isSafeRasterDataUrl(nextDesign.upi.staticQrDataUrl)) {
+      const err = 'Upload a JPG, PNG, or WebP static QR image before switching to Static QR mode.';
+      setUpiValidationError(err);
+      notify(err);
+      return false;
+    }
+
+    const sanitizedDesign: StorefrontDesignConfig = {
+      ...nextDesign,
+      upi: {
+        ...nextDesign.upi,
+        upiId: trimmedUpiId,
+        payeeName: trimmedPayee,
+        staticQrDataUrl: isSafeRasterDataUrl(nextDesign.upi.staticQrDataUrl)
+          ? nextDesign.upi.staticQrDataUrl
+          : undefined,
+      },
+    };
+
+    setUpiValidationError('');
+    setDesignDraft(sanitizedDesign);
+    saveStoredDesign(sanitizedDesign);
     if (message) notify(message);
+    return true;
   };
 
   const handleUploadStaticQr = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setUpiValidationError('');
     try {
       const compressed = await compressImageFile(file, 700, 0.85);
+      if (!isSafeRasterDataUrl(compressed)) {
+        throw new Error('Only JPG, PNG, or WebP QR images are supported.');
+      }
       handleSaveDesign(
         {
           ...designDraft,
           upi: {
             ...designDraft.upi,
             staticQrDataUrl: compressed,
+            mode: 'static',
           },
         },
-        'Static shop UPI QR uploaded & saved'
+        'Static shop UPI QR uploaded & activated for checkout'
       );
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not upload QR image');
+      const msg = err instanceof Error ? err.message : 'Could not upload QR image';
+      setUpiValidationError(msg);
+      notify(msg);
     } finally {
       e.target.value = '';
     }
@@ -828,19 +877,27 @@ export default function ShopkeeperPortal() {
     notify('Gwalior studio & GST legal details saved');
   };
 
+  const indexedInventory = useMemo(
+    () =>
+      products.map((p) => ({
+        product: p,
+        searchText: `${p.name} ${p.sku} ${p.subcategory} ${p.departmentLabel}`.toLowerCase(),
+      })),
+    [products]
+  );
+
   const filteredInventory = useMemo(() => {
-    const q = inventorySearch.trim().toLowerCase();
-    return products.filter((p) => {
-      if (inventoryStoreFilter !== 'all' && p.department !== inventoryStoreFilter) return false;
-      if (inventoryFilter === 'in-stock' && !isProductAvailable(p)) return false;
-      if (inventoryFilter === 'out-of-stock' && isProductAvailable(p)) return false;
-      if (q) {
-        const text = `${p.name} ${p.sku} ${p.subcategory} ${p.departmentLabel}`.toLowerCase();
-        if (!text.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [products, inventorySearch, inventoryStoreFilter, inventoryFilter]);
+    const q = debouncedInventorySearch.trim().toLowerCase();
+    return indexedInventory
+      .filter(({ product: p, searchText }) => {
+        if (inventoryStoreFilter !== 'all' && p.department !== inventoryStoreFilter) return false;
+        if (inventoryFilter === 'in-stock' && !isProductAvailable(p)) return false;
+        if (inventoryFilter === 'out-of-stock' && isProductAvailable(p)) return false;
+        if (q && !searchText.includes(q)) return false;
+        return true;
+      })
+      .map(({ product }) => product);
+  }, [indexedInventory, debouncedInventorySearch, inventoryStoreFilter, inventoryFilter]);
 
   const filteredOrders = useMemo(() => {
     if (orderStoreFilter === 'all') return orders;
@@ -1525,6 +1582,39 @@ export default function ShopkeeperPortal() {
                 </div>
               </div>
 
+              {/* Active Checkout Mode Status Indicator */}
+              <div className="p-3.5 rounded-xl bg-[#F0FDFA] border border-[#0F766E]/40 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2 text-[#111827]">
+                  <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
+                  <span>
+                    <strong>Live at Checkout:</strong>{' '}
+                    {designDraft.upi.mode === 'static' &&
+                    isSafeRasterDataUrl(designDraft.upi.staticQrDataUrl)
+                      ? 'Uploaded Static Shop Counter QR + 12-Digit UTR Tracking'
+                      : 'Dynamic UPI QR (Order Amount Pre-Filled) + 12-Digit UTR Tracking'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSaveDesign(designDraft, 'Zero-fee UPI settings validated & saved')
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#172554] hover:bg-[#0F766E] text-[#D9F238] text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Save UPI Settings</span>
+                </button>
+              </div>
+
+              {upiValidationError && (
+                <p
+                  role="alert"
+                  className="text-xs font-bold text-[#991B1B] bg-[#FEE2E2] border border-[#991B1B] rounded-xl px-3.5 py-2.5"
+                >
+                  {upiValidationError}
+                </p>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold mb-1">
@@ -1533,15 +1623,19 @@ export default function ShopkeeperPortal() {
                   <input
                     type="text"
                     value={designDraft.upi.upiId}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      if (upiValidationError) setUpiValidationError('');
                       setDesignDraft((p) => ({
                         ...p,
                         upi: { ...p.upi, upiId: e.target.value },
-                      }))
-                    }
+                      }));
+                    }}
                     placeholder="e.g. truecolorsgwalior@okaxis"
                     className="w-full px-3.5 py-2 text-sm font-mono font-bold bg-[#F7F5EE] border-2 border-[#111827] rounded-xl"
                   />
+                  <p className="mt-1 text-[11px] text-[#4B5563]">
+                    Format: <span className="font-mono">name@bankhandle</span> (verified before saving)
+                  </p>
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">
@@ -1550,12 +1644,13 @@ export default function ShopkeeperPortal() {
                   <input
                     type="text"
                     value={designDraft.upi.payeeName}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      if (upiValidationError) setUpiValidationError('');
                       setDesignDraft((p) => ({
                         ...p,
                         upi: { ...p.upi, payeeName: e.target.value },
-                      }))
-                    }
+                      }));
+                    }}
                     placeholder="e.g. True Colors Gwalior"
                     className="w-full px-3.5 py-2 text-sm font-bold bg-[#F7F5EE] border-2 border-[#111827] rounded-xl"
                   />
@@ -1583,7 +1678,8 @@ export default function ShopkeeperPortal() {
               <div className="p-4 rounded-xl bg-[#F7F5EE] border-2 border-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
                   <div className="w-20 h-20 rounded-xl bg-white border-2 border-[#111827] flex items-center justify-center overflow-hidden shrink-0">
-                    {designDraft.upi.staticQrDataUrl ? (
+                    {designDraft.upi.staticQrDataUrl &&
+                    isSafeRasterDataUrl(designDraft.upi.staticQrDataUrl) ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={designDraft.upi.staticQrDataUrl}
@@ -1597,11 +1693,12 @@ export default function ShopkeeperPortal() {
                   </div>
                   <div className="text-xs">
                     <p className="font-extrabold text-[#111827]">
-                      Static Shop Counter QR Image (Optional)
+                      Static Shop Counter QR Image (JPG / PNG / WebP)
                     </p>
                     <p className="text-[#4B5563] mt-0.5 max-w-[44ch]">
-                      Upload a photo of your GPay / PhonePe / Paytm merchant standee QR if you
-                      prefer customers scanning your static QR code.
+                      Upload your GPay / PhonePe / Paytm standee QR. Uploading automatically
+                      switches checkout to Static QR mode (you can toggle back to Dynamic QR
+                      anytime).
                     </p>
                   </div>
                 </div>
@@ -1632,7 +1729,7 @@ export default function ShopkeeperPortal() {
                               mode: 'dynamic',
                             },
                           },
-                          'Removed static QR — using Dynamic QR'
+                          'Removed static QR — switched back to Dynamic QR'
                         )
                       }
                       className="px-3 py-2 text-xs font-bold text-[#B91C1C] hover:bg-[#FEE2E2] rounded-full cursor-pointer whitespace-nowrap"

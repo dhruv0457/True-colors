@@ -7,7 +7,6 @@ import {
   useMemo,
   useCallback,
   useRef,
-  useDeferredValue,
 } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -90,6 +89,7 @@ import {
   syncOrderStatusChangeNotifications,
   type UnifiedCustomerProfile,
 } from '@/lib/store-client';
+import { scheduleIdleTask, useDebouncedValue } from '@/lib/use-debounced-value';
 
 type MerchFilter =
   | 'all'
@@ -158,7 +158,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
   const lastSeenNotifIdRef = useRef<string | null>(null);
   const prevOrderStatusMapRef = useRef<Record<string, 1 | 2 | 3 | 4>>({});
 
-  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 180);
 
   // Initial client hydration: sync fast catalog/cart/wishlist immediately via microtask, defer AES-256-GCM decryption past first paint
   useEffect(() => {
@@ -222,32 +222,34 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
       hydratedRef.current = true;
     });
 
-    const timer = window.setTimeout(async () => {
-      const [loadedProfile, loadedOrders] = await Promise.all([
-        readCustomerProfileAsync(),
-        readStoreOrdersAsync(storeKey),
-      ]);
-      if (!active) return;
+    const cancelIdle = scheduleIdleTask(() => {
+      void (async () => {
+        const [loadedProfile, loadedOrders] = await Promise.all([
+          readCustomerProfileAsync(),
+          readStoreOrdersAsync(storeKey),
+        ]);
+        if (!active) return;
 
-      const allNotes = readStoredNotifications();
-      const storeOrderIds = new Set(loadedOrders.map((o) => o.orderId));
-      const storeNotes = allNotes.filter((n) => storeOrderIds.has(n.orderId));
+        const allNotes = readStoredNotifications();
+        const storeOrderIds = new Set(loadedOrders.map((o) => o.orderId));
+        const storeNotes = allNotes.filter((n) => storeOrderIds.has(n.orderId));
 
-      const initialStatusMap: Record<string, 1 | 2 | 3 | 4> = {};
-      for (const ord of loadedOrders) {
-        initialStatusMap[ord.orderId] = ord.statusStep;
-      }
-      prevOrderStatusMapRef.current = initialStatusMap;
+        const initialStatusMap: Record<string, 1 | 2 | 3 | 4> = {};
+        for (const ord of loadedOrders) {
+          initialStatusMap[ord.orderId] = ord.statusStep;
+        }
+        prevOrderStatusMapRef.current = initialStatusMap;
 
-      setCustomerProfile(loadedProfile);
-      setOrders(loadedOrders);
-      setNotifications(storeNotes);
-      if (storeNotes[0]) lastSeenNotifIdRef.current = storeNotes[0].id;
-    }, 16);
+        setCustomerProfile(loadedProfile);
+        setOrders(loadedOrders);
+        setNotifications(storeNotes);
+        if (storeNotes[0]) lastSeenNotifIdRef.current = storeNotes[0].id;
+      })();
+    }, 600);
 
     return () => {
       active = false;
-      window.clearTimeout(timer);
+      cancelIdle();
     };
   }, [storeKey]);
 
@@ -337,72 +339,88 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
       .slice(0, 4);
   }, [storeProducts]);
 
-  // Real-time search + multi-faceted personalized filtering
-  const filteredProducts = useMemo(() => {
-    const q = deferredSearchQuery.trim().toLowerCase();
-
-    const list = storeProducts.filter((p) => {
-      const badges = getProductBadges(p);
-      const slabs = getProductBulkSlabs(p);
-
-      if (merchFilter === 'best-seller' && !badges.bestSeller) return false;
-      if (merchFilter === 'recommended' && !badges.recommended) return false;
-      if (merchFilter === 'new-arrival' && !badges.newArrival) return false;
-      if (merchFilter === 'bulk' && slabs.length === 0) return false;
-      if (merchFilter === 'gifts-ready' && p.giftType !== 'ready') return false;
-      if (merchFilter === 'gifts-custom' && p.giftType !== 'custom') return false;
-
-      if (selectedSubcategories.length > 0 && !selectedSubcategories.includes(p.subcategory)) {
-        return false;
-      }
-
-      if (priceBracket === 'under-500' && p.price >= 500) return false;
-      if (priceBracket === '500-1500' && (p.price < 500 || p.price > 1500)) return false;
-      if (priceBracket === '1500-3000' && (p.price < 1500 || p.price > 3000)) return false;
-      if (priceBracket === 'above-3000' && p.price <= 3000) return false;
-
-      if (minRating > 0 && p.rating < minRating) return false;
-      if (inStockOnly && !isProductAvailable(p)) return false;
-      if (customizableOnly && !p.customizable) return false;
-
-      if (q) {
+  // Pre-index store products once per catalog change so search/filter never rebuilds strings per keystroke
+  const indexedStoreProducts = useMemo(
+    () =>
+      storeProducts.map((p) => {
+        const badges = getProductBadges(p);
+        const slabs = getProductBulkSlabs(p);
         const specsText = p.specs.map((s) => `${s.label} ${s.value}`).join(' ');
-        const haystack =
-          `${p.name} ${p.sku} ${p.subcategory} ${p.shortDescription} ${p.description} ${specsText}`.toLowerCase();
-        if (!haystack.includes(q)) return false;
+        const available = isProductAvailable(p);
+        return {
+          product: p,
+          badges,
+          hasSlabs: slabs.length > 0,
+          available,
+          featuredScore: (badges.bestSeller ? 2 : 0) + (badges.recommended ? 1 : 0),
+          searchText:
+            `${p.name} ${p.sku} ${p.subcategory} ${p.shortDescription} ${p.description} ${specsText}`.toLowerCase(),
+        };
+      }),
+    [storeProducts]
+  );
+
+  // Debounced multi-faceted search & personalized filtering
+  const filteredProducts = useMemo(() => {
+    const q = debouncedSearchQuery.trim().toLowerCase();
+
+    const matched = indexedStoreProducts.filter(
+      ({ product: p, badges, hasSlabs, available, searchText }) => {
+        if (merchFilter === 'best-seller' && !badges.bestSeller) return false;
+        if (merchFilter === 'recommended' && !badges.recommended) return false;
+        if (merchFilter === 'new-arrival' && !badges.newArrival) return false;
+        if (merchFilter === 'bulk' && !hasSlabs) return false;
+        if (merchFilter === 'gifts-ready' && p.giftType !== 'ready') return false;
+        if (merchFilter === 'gifts-custom' && p.giftType !== 'custom') return false;
+
+        if (selectedSubcategories.length > 0 && !selectedSubcategories.includes(p.subcategory)) {
+          return false;
+        }
+
+        if (priceBracket === 'under-500' && p.price >= 500) return false;
+        if (priceBracket === '500-1500' && (p.price < 500 || p.price > 1500)) return false;
+        if (priceBracket === '1500-3000' && (p.price < 1500 || p.price > 3000)) return false;
+        if (priceBracket === 'above-3000' && p.price <= 3000) return false;
+
+        if (minRating > 0 && p.rating < minRating) return false;
+        if (inStockOnly && !available) return false;
+        if (customizableOnly && !p.customizable) return false;
+
+        if (q && !searchText.includes(q)) return false;
+
+        return true;
       }
+    );
 
-      return true;
-    });
-
-    const sorted = [...list];
-    if (sortBy === 'price-asc') sorted.sort((a, b) => a.price - b.price);
-    else if (sortBy === 'price-desc') sorted.sort((a, b) => b.price - a.price);
-    else if (sortBy === 'rating') sorted.sort((a, b) => b.rating - a.rating);
+    const sorted = [...matched];
+    if (sortBy === 'price-asc') sorted.sort((a, b) => a.product.price - b.product.price);
+    else if (sortBy === 'price-desc') sorted.sort((a, b) => b.product.price - a.product.price);
+    else if (sortBy === 'rating') sorted.sort((a, b) => b.product.rating - a.product.rating);
     else {
-      // Featured: Best sellers & recommended first, then available items
       sorted.sort((a, b) => {
-        const availDiff = Number(isProductAvailable(b)) - Number(isProductAvailable(a));
+        const availDiff = Number(b.available) - Number(a.available);
         if (availDiff !== 0) return availDiff;
-        const aScore =
-          (getProductBadges(a).bestSeller ? 2 : 0) + (getProductBadges(a).recommended ? 1 : 0);
-        const bScore =
-          (getProductBadges(b).bestSeller ? 2 : 0) + (getProductBadges(b).recommended ? 1 : 0);
-        return bScore - aScore;
+        return b.featuredScore - a.featuredScore;
       });
     }
-    return sorted;
+    return sorted.map((entry) => entry.product);
   }, [
-    storeProducts,
+    indexedStoreProducts,
     merchFilter,
     selectedSubcategories,
     priceBracket,
     minRating,
     inStockOnly,
     customizableOnly,
-    deferredSearchQuery,
+    debouncedSearchQuery,
     sortBy,
   ]);
+
+  // Collect previously used UPI UTR numbers in this store to prevent accidental duplicate submission
+  const existingUtrs = useMemo(
+    () => orders.map((o) => o.upiUtr).filter((u): u is string => Boolean(u)),
+    [orders]
+  );
 
   const showToast = useCallback((msg: string) => {
     setQuickToast(msg);
@@ -1388,6 +1406,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
           items={cart}
           savedProfile={customerProfile}
           designConfig={designConfig}
+          existingUtrs={existingUtrs}
           onClose={() => setCartDrawerOpen(false)}
           onUpdateQty={handleUpdateQty}
           onRemoveItem={handleRemoveCartItem}
