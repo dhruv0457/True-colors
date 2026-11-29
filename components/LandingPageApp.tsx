@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import {
   ArrowUpRight,
@@ -91,6 +92,17 @@ import {
   type UnifiedCustomerProfile,
 } from '@/lib/store-client';
 import { scheduleIdleTask, useDebouncedValue } from '@/lib/use-debounced-value';
+import { useVoiceSearch } from '@/hooks/use-voice-search';
+import {
+  VoiceCommandDock,
+  VoiceFloatingTrigger,
+  VoiceMicButton,
+} from './VoiceSearchPanel';
+import {
+  buildSearchResultAnnouncement,
+  matchBestProductForVoice,
+  type VoiceCommandAction,
+} from '@/lib/voice-commands';
 
 function WhySectionSkeleton() {
   return (
@@ -242,6 +254,7 @@ const STORE_PORTAL_CARDS: {
 ];
 
 export default function LandingPageApp() {
+  const router = useRouter();
   const [catalog, setCatalog] = useState<Product[]>(PRODUCTS);
   const [promo, setPromo] = useState<PromoConfig>(DEFAULT_PROMO_CONFIG);
   const [legal, setLegal] = useState<StoreLegalConfig>(DEFAULT_LEGAL_CONFIG);
@@ -385,7 +398,9 @@ export default function LandingPageApp() {
   // Close global search dropdown on outside click or Escape
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
-      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('[data-voice-dock="true"]')) return;
+      if (searchBoxRef.current && !searchBoxRef.current.contains(target)) {
         setSearchFocused(false);
         setMobileSearchOpen(false);
       }
@@ -481,12 +496,105 @@ export default function LandingPageApp() {
   const hasActiveQuery = globalQuery.trim().length > 0;
   const showSearchDropdown = searchFocused || mobileSearchOpen;
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setQuickToast(msg);
     setTimeout(() => {
       setQuickToast((prev) => (prev === msg ? null : prev));
     }, 2600);
-  };
+  }, []);
+
+  const handleVoiceAction = useCallback(
+    (action: VoiceCommandAction) => {
+      if (action.type === 'navigate') {
+        const params = new URLSearchParams();
+        if (action.query) params.set('q', action.query);
+        if (action.filter && action.filter !== 'all') params.set('filter', action.filter);
+        const qs = params.toString();
+        const url = qs ? `${action.route}?${qs}` : action.route;
+        setSearchFocused(false);
+        setMobileSearchOpen(false);
+        showToast(action.spokenReply);
+        router.push(url);
+        return { actionSummary: action.spokenReply };
+      }
+
+      if (action.type === 'open-tracker' || action.type === 'open-orders') {
+        setTrackerOrderId(null);
+        setTrackerModalOpen(true);
+        return { actionSummary: action.spokenReply };
+      }
+
+      if (action.type === 'open-login') {
+        setLoginModalOpen(true);
+        return { actionSummary: action.spokenReply };
+      }
+
+      if (action.type === 'open-cart') {
+        const msg =
+          'Each True Colors store has its own cart. Say "Open Stationery Store", "Open Print Studio", or "Open Gifts Store" to view its cart.';
+        showToast(msg);
+        return { actionSummary: msg, spokenFeedback: msg };
+      }
+
+      if (action.type === 'clear-filters') {
+        setGlobalQuery('');
+        setGlobalDeptFilter('all');
+        setSearchFocused(false);
+        setMobileSearchOpen(false);
+        showToast('Search cleared');
+        return { actionSummary: 'Cleared global search and filters.' };
+      }
+
+      if (action.type === 'open-product' || action.type === 'add-to-cart') {
+        const matched = matchBestProductForVoice(action.query, catalog);
+        if (matched) {
+          const storeTheme = STORE_THEMES[matched.department];
+          const reply = `Opening ${matched.name} in ${storeTheme.shortName}.`;
+          showToast(reply);
+          router.push(`${storeTheme.route}?product=${encodeURIComponent(matched.id)}`);
+          return { actionSummary: reply, spokenFeedback: reply };
+        }
+        setGlobalQuery(action.query);
+        setGlobalDeptFilter('all');
+        setSearchFocused(true);
+        if (typeof window !== 'undefined' && window.innerWidth < 768) {
+          setMobileSearchOpen(true);
+        }
+        const fallback = `Searching all stores for ${action.query}.`;
+        return { actionSummary: fallback, spokenFeedback: fallback };
+      }
+
+      // search-and-filter
+      const targetDept = action.department ?? 'all';
+      setGlobalQuery(action.query);
+      setGlobalDeptFilter(targetDept);
+      if (action.query.trim().length >= 2) {
+        setRecentSearches((prev) => addRecentSearch(action.query.trim(), prev));
+      }
+      setSearchFocused(true);
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        setMobileSearchOpen(true);
+      }
+
+      const qLower = action.query.trim().toLowerCase();
+      const matchedCount = indexedCatalog.filter((entry) => {
+        if (targetDept !== 'all' && entry.product.department !== targetDept) return false;
+        if (!qLower) return true;
+        return entry.haystack.includes(qLower);
+      }).length;
+
+      const reply = action.query
+        ? buildSearchResultAnnouncement(action.query, matchedCount)
+        : action.spokenReply;
+      return { actionSummary: reply, spokenFeedback: reply };
+    },
+    [catalog, indexedCatalog, router, showToast]
+  );
+
+  const voice = useVoiceSearch({
+    currentStore: 'landing',
+    onExecuteAction: handleVoiceAction,
+  });
 
   // Starting price per store computed dynamically from live catalog
   const storeStartingPrices = useMemo(() => {
@@ -582,7 +690,7 @@ export default function LandingPageApp() {
               </span>
             </Link>
 
-            {/* Tablet / Laptop / Desktop Global Search Input */}
+            {/* Tablet / Laptop / Desktop Global Search Input with Voice Search */}
             <div className="relative hidden md:block flex-1 max-w-sm lg:max-w-md">
               <Search className="w-4 h-4 text-[#4B5563] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -598,23 +706,31 @@ export default function LandingPageApp() {
                     recordSearchTerm(globalQuery);
                   }
                 }}
-                placeholder="Search notebooks, paper, tees, mugs, gifts..."
+                placeholder="Search or speak: notebooks, mugs, gifts..."
                 aria-label="Search products across Stationery, Print Studio, and Gifts"
-                className="w-full pl-10 pr-9 py-2 text-sm bg-white border-2 border-[#111827] rounded-full text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
+                className={`w-full pl-10 ${globalQuery ? 'pr-[72px]' : 'pr-11'} py-2 text-sm bg-white border-2 border-[#111827] rounded-full text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]`}
               />
-              {globalQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGlobalQuery('');
-                    setGlobalDeptFilter('all');
-                  }}
-                  aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-[#4B5563] hover:bg-[#F7F5EE] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+              <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                {globalQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGlobalQuery('');
+                      setGlobalDeptFilter('all');
+                    }}
+                    aria-label="Clear search"
+                    className="w-6 h-6 rounded-full flex items-center justify-center text-[#4B5563] hover:bg-[#F7F5EE] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <VoiceMicButton
+                  isListening={voice.isListening}
+                  isSpeaking={voice.isSpeaking}
+                  onClick={voice.toggleListening}
+                  size="sm"
+                />
+              </div>
             </div>
 
             {/* Direct Store Navigation Links (Visible on Laptops 1024px+ and Desktops) */}
@@ -746,7 +862,7 @@ export default function LandingPageApp() {
             </div>
           </div>
 
-          {/* Mobile Expandable Search Input (Full Width, Zero Squish) */}
+          {/* Mobile Expandable Search Input (Full Width, Zero Squish, With Voice Search) */}
           {mobileSearchOpen && (
             <div className="md:hidden pb-3">
               <div className="relative">
@@ -765,23 +881,31 @@ export default function LandingPageApp() {
                       recordSearchTerm(globalQuery);
                     }
                   }}
-                  placeholder="Search notebooks, paper, tees, mugs, gifts..."
+                  placeholder="Search or speak: notebooks, mugs, gifts..."
                   aria-label="Search products across all stores"
-                  className="w-full h-11 pl-10 pr-10 text-sm bg-white border-2 border-[#111827] rounded-full text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
+                  className={`w-full h-11 pl-10 ${globalQuery ? 'pr-20' : 'pr-12'} text-sm bg-white border-2 border-[#111827] rounded-full text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]`}
                 />
-                {globalQuery && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGlobalQuery('');
-                      setGlobalDeptFilter('all');
-                    }}
-                    aria-label="Clear search"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-[#4B5563] hover:bg-[#F7F5EE] cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
+                <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                  {globalQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGlobalQuery('');
+                        setGlobalDeptFilter('all');
+                      }}
+                      aria-label="Clear search"
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-[#4B5563] hover:bg-[#F7F5EE] cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                  <VoiceMicButton
+                    isListening={voice.isListening}
+                    isSpeaking={voice.isSpeaking}
+                    onClick={voice.toggleListening}
+                    size="md"
+                  />
+                </div>
               </div>
             </div>
           )}
@@ -1662,6 +1786,35 @@ export default function LandingPageApp() {
           onClose={() => setLegalModalOpen(false)}
         />
       )}
+
+      {/* Voice Search & Voice-Over Controls */}
+      <VoiceFloatingTrigger
+        isListening={voice.isListening}
+        isSpeaking={voice.isSpeaking}
+        panelOpen={voice.panelOpen}
+        onClick={voice.toggleListening}
+      />
+
+      <VoiceCommandDock
+        open={voice.panelOpen}
+        storeContext="landing"
+        status={voice.status}
+        speechSupported={voice.speechSupported}
+        ttsSupported={voice.ttsSupported}
+        voiceOverEnabled={voice.voiceOverEnabled}
+        lang={voice.lang}
+        interimTranscript={voice.interimTranscript}
+        lastTranscript={voice.lastTranscript}
+        lastActionSummary={voice.lastActionSummary}
+        lastSpokenText={voice.lastSpokenText}
+        errorMessage={voice.errorMessage}
+        onToggleListening={voice.toggleListening}
+        onToggleVoiceOver={voice.toggleVoiceOver}
+        onChangeLang={voice.setLang}
+        onRunTranscript={voice.runTranscript}
+        onReplaySpoken={voice.replayLastSpoken}
+        onClose={voice.closePanel}
+      />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 {
   "name": "Vellum & Press",
   "description": "Architectural stationery, custom printing studio, ready-to-gift boxes, and personalized gifts crafted for everyday work and meaningful occasions.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
