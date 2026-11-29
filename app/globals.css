@@ -31,6 +31,14 @@
   textarea {
     touch-action: manipulation;
   }
+
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-decoration,
+  input[type="search"]::-webkit-search-results-button,
+  input[type="search"]::-webkit-search-results-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
 }
 
 .bg-paper-dots {
@@ -160,10 +168,82 @@
   animation: tc-banner-progress 3.5s linear forwards;
 }
 
+@keyframes tc-mic-vibrate {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  15% {
+    transform: translate3d(-1.5px, -1px, 0) rotate(-4deg) scale(1.05);
+  }
+  30% {
+    transform: translate3d(1.5px, 1px, 0) rotate(4deg) scale(1.06);
+  }
+  45% {
+    transform: translate3d(-1.5px, 1px, 0) rotate(-3deg) scale(1.04);
+  }
+  60% {
+    transform: translate3d(1.5px, -1px, 0) rotate(3deg) scale(1.06);
+  }
+  75% {
+    transform: translate3d(-1px, 0.5px, 0) rotate(-2deg) scale(1.03);
+  }
+}
+
+.tc-mic-vibrate {
+  animation: tc-mic-vibrate 420ms ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes tc-wave-bar {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.tc-wave-bar {
+  transform-origin: center bottom;
+  animation: tc-wave-bar 620ms ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Visual Website Designer highlights (zero layout shift via outline & data attrs) */
+.tc-ve-edit-mode * {
+  cursor: default;
+}
+
+[data-tc-ve-hl="1"] {
+  outline: 1.5px dashed rgba(56, 189, 248, 0.8) !important;
+  outline-offset: 2px;
+  border-radius: 4px;
+  cursor: text !important;
+}
+
+[data-tc-ve-hl="1"]:hover {
+  outline-color: #2563eb !important;
+  outline-style: solid !important;
+}
+
+[data-tc-ve-editing="1"] {
+  outline: 2px solid #0f766e !important;
+  outline-offset: 3px;
+  cursor: text !important;
+}
+
+[data-tc-ve-dragging="1"] {
+  cursor: grabbing !important;
+  opacity: 0.92;
+  transition: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tc-marquee-track,
   .tc-banner-blink,
-  .tc-banner-progress {
+  .tc-banner-progress,
+  .tc-mic-vibrate,
+  .tc-wave-bar {
     animation: none;
   }
   .tactile-card,

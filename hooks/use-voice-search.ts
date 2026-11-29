@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Product } from '@/lib/catalog';
 import {
   getSpeechRecognitionCtor,
   isSpeechRecognitionSupported,
@@ -14,66 +15,81 @@ import {
   type VoiceCommandAction,
   type VoiceStoreContext,
 } from '@/lib/voice-commands';
+import {
+  isSimpleDirectActionQuery,
+  serializeCatalogForSmartSearch,
+  type SmartSearchResponse,
+} from '@/lib/smart-search-types';
 
 const VOICE_OVER_PREF_KEY = 'tc_voice_over_enabled_v1';
 
-export type VoiceStatus = 'idle' | 'listening' | 'speaking' | 'error';
-
-export interface VoiceExecutionResult {
-  actionSummary: string;
-  spokenFeedback?: string;
-}
+export type InlineVoiceStatus = 'idle' | 'listening' | 'analyzing' | 'speaking';
 
 export interface UseVoiceSearchOptions {
   currentStore: VoiceStoreContext;
-  onExecuteAction: (
-    action: VoiceCommandAction,
-    rawTranscript: string
-  ) => VoiceExecutionResult | void;
+  catalog: Product[];
+  onTranscriptLive: (text: string) => void;
+  onDirectAction: (action: VoiceCommandAction) => { spokenFeedback?: string } | void;
+  onSmartResult: (result: SmartSearchResponse, rawQuery: string) => void;
+  onNotice?: (message: string) => void;
 }
 
 export function useVoiceSearch({
   currentStore,
-  onExecuteAction,
+  catalog,
+  onTranscriptLive,
+  onDirectAction,
+  onSmartResult,
+  onNotice,
 }: UseVoiceSearchOptions) {
-  const [panelOpen, setPanelOpen] = useState(false);
-  const [status, setStatus] = useState<VoiceStatus>('idle');
-  const [speechSupported, setSpeechSupported] = useState<boolean>(true);
-  const [ttsSupported, setTtsSupported] = useState<boolean>(true);
+  const [status, setStatus] = useState<InlineVoiceStatus>('idle');
   const [voiceOverEnabled, setVoiceOverEnabled] = useState<boolean>(true);
-  const [lang, setLang] = useState<'en-IN' | 'en-US'>('en-IN');
-  const [interimTranscript, setInterimTranscript] = useState('');
-  const [lastTranscript, setLastTranscript] = useState('');
-  const [lastActionSummary, setLastActionSummary] = useState('');
-  const [lastSpokenText, setLastSpokenText] = useState('');
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [ttsSupported, setTtsSupported] = useState<boolean>(true);
+  const [smartResult, setSmartResult] = useState<SmartSearchResponse | null>(null);
+  const [smartQuery, setSmartQuery] = useState<string>('');
+  const [smartError, setSmartError] = useState<string | null>(null);
+  const [lastSpokenText, setLastSpokenText] = useState<string>('');
 
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
-  const onExecuteRef = useRef(onExecuteAction);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const voiceOverEnabledRef = useRef(voiceOverEnabled);
-  const langRef = useRef(lang);
+  const catalogRef = useRef(catalog);
   const currentStoreRef = useRef(currentStore);
-
-  useEffect(() => {
-    onExecuteRef.current = onExecuteAction;
-  }, [onExecuteAction]);
+  const onTranscriptLiveRef = useRef(onTranscriptLive);
+  const onDirectActionRef = useRef(onDirectAction);
+  const onSmartResultRef = useRef(onSmartResult);
+  const onNoticeRef = useRef(onNotice);
 
   useEffect(() => {
     voiceOverEnabledRef.current = voiceOverEnabled;
   }, [voiceOverEnabled]);
 
   useEffect(() => {
-    langRef.current = lang;
-  }, [lang]);
+    catalogRef.current = catalog;
+  }, [catalog]);
 
   useEffect(() => {
     currentStoreRef.current = currentStore;
   }, [currentStore]);
 
-  // Hydrate browser capabilities and voice-over preference on client mount
+  useEffect(() => {
+    onTranscriptLiveRef.current = onTranscriptLive;
+  }, [onTranscriptLive]);
+
+  useEffect(() => {
+    onDirectActionRef.current = onDirectAction;
+  }, [onDirectAction]);
+
+  useEffect(() => {
+    onSmartResultRef.current = onSmartResult;
+  }, [onSmartResult]);
+
+  useEffect(() => {
+    onNoticeRef.current = onNotice;
+  }, [onNotice]);
+
   useEffect(() => {
     queueMicrotask(() => {
-      setSpeechSupported(isSpeechRecognitionSupported());
       setTtsSupported(isSpeechSynthesisSupported());
       try {
         const saved = window.localStorage.getItem(VOICE_OVER_PREF_KEY);
@@ -81,7 +97,7 @@ export function useVoiceSearch({
           setVoiceOverEnabled(false);
         }
       } catch {
-        // Ignore storage read errors
+        // Ignore storage errors
       }
     });
 
@@ -90,10 +106,11 @@ export function useVoiceSearch({
         try {
           recognitionRef.current.abort();
         } catch {
-          // Ignore abort errors
+          // Ignore
         }
         recognitionRef.current = null;
       }
+      abortControllerRef.current?.abort();
       stopVoiceOver();
     };
   }, []);
@@ -104,13 +121,13 @@ export function useVoiceSearch({
     setLastSpokenText(clean);
 
     if (!voiceOverEnabledRef.current || !isSpeechSynthesisSupported()) {
-      setStatus('idle');
+      setStatus((prev) => (prev === 'speaking' ? 'idle' : prev));
       return;
     }
 
     speakVoiceOver(clean, {
       enabled: true,
-      lang: langRef.current,
+      lang: 'en-IN',
       onStart: () => setStatus('speaking'),
       onEnd: () => {
         setStatus((prev) => (prev === 'speaking' ? 'idle' : prev));
@@ -123,49 +140,109 @@ export function useVoiceSearch({
       try {
         recognitionRef.current.stop();
       } catch {
-        // Ignore stop errors
+        // Ignore
       }
       recognitionRef.current = null;
     }
-    setInterimTranscript('');
     setStatus((prev) => (prev === 'listening' ? 'idle' : prev));
   }, []);
 
-  const runTranscript = useCallback(
-    (transcript: string) => {
-      const clean = transcript.trim();
-      if (!clean) return;
+  const clearSmartResult = useCallback(() => {
+    abortControllerRef.current?.abort();
+    setSmartResult(null);
+    setSmartQuery('');
+    setSmartError(null);
+  }, []);
 
-      stopListening();
-      setErrorMessage(null);
-      setInterimTranscript('');
-      setLastTranscript(clean);
+  const runSmartSearch = useCallback(
+    async (rawText: string, options?: { speak?: boolean }) => {
+      const clean = rawText.trim();
+      if (!clean) {
+        clearSmartResult();
+        return;
+      }
 
-      const action = parseVoiceCommand(clean, {
-        currentStore: currentStoreRef.current,
-      });
+      const shouldSpeak = options?.speak ?? false;
+      setSmartError(null);
 
-      const execResult = onExecuteRef.current(action, clean);
-      const summary = execResult?.actionSummary || action.spokenReply;
-      const reply = execResult?.spokenFeedback || action.spokenReply;
+      // Ultra-fast 0ms path for simple direct English navigation/cart/tracker commands
+      if (isSimpleDirectActionQuery(clean)) {
+        const action = parseVoiceCommand(clean, {
+          currentStore: currentStoreRef.current,
+        });
+        const directRes = onDirectActionRef.current(action);
+        const reply = directRes?.spokenFeedback || action.spokenReply;
+        setSmartResult(null);
+        setSmartQuery('');
+        if (shouldSpeak) {
+          announce(reply);
+        }
+        return;
+      }
 
-      setLastActionSummary(summary);
-      announce(reply);
+      // Cancel any in-flight smart search request
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      setStatus('analyzing');
+      setSmartQuery(clean);
+
+      try {
+        const serializedCatalog = serializeCatalogForSmartSearch(catalogRef.current);
+        const res = await fetch('/api/smart-search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            query: clean,
+            currentStore: currentStoreRef.current,
+            catalog: serializedCatalog,
+          }),
+        });
+
+        const payload = (await res.json()) as SmartSearchResponse & { error?: string };
+
+        if (controller.signal.aborted) return;
+
+        if (!res.ok) {
+          const errMsg =
+            payload?.error || 'Smart search is temporarily unavailable. Showing standard text matches.';
+          setSmartError(errMsg);
+          setSmartResult(null);
+          setStatus('idle');
+          return;
+        }
+
+        setSmartResult(payload);
+        setSmartError(null);
+        setStatus('idle');
+        onSmartResultRef.current(payload, clean);
+
+        if (shouldSpeak && payload.spokenReply) {
+          announce(payload.spokenReply);
+        } else if (payload.spokenReply) {
+          setLastSpokenText(payload.spokenReply);
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+        const msg = 'Could not reach Smart Search right now. Showing standard text matches.';
+        setSmartError(msg);
+        setSmartResult(null);
+        setStatus('idle');
+      }
     },
-    [announce, stopListening]
+    [announce, clearSmartResult]
   );
 
   const startListening = useCallback(() => {
-    setPanelOpen(true);
-    setErrorMessage(null);
     stopVoiceOver();
+    setSmartError(null);
 
     const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
-      setSpeechSupported(false);
-      setStatus('error');
-      setErrorMessage(
-        'Live microphone voice recognition is not supported in this browser. Tap a command below or type what you want to say.'
+    if (!Ctor || !isSpeechRecognitionSupported()) {
+      onNoticeRef.current?.(
+        'Voice mic is not supported in this browser — type in English or Hinglish and press Enter for Smart Search.'
       );
       return;
     }
@@ -174,9 +251,18 @@ export function useVoiceSearch({
       try {
         recognitionRef.current.abort();
       } catch {
-        // Ignore abort errors
+        // Ignore
       }
       recognitionRef.current = null;
+    }
+
+    // Subtle real device vibration on supported phones when pressing the mic
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate([25, 30, 25]);
+      } catch {
+        // Ignore vibration permission restrictions
+      }
     }
 
     try {
@@ -184,34 +270,24 @@ export function useVoiceSearch({
       recognition.continuous = false;
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
-      recognition.lang = langRef.current;
+      recognition.lang = 'en-IN';
 
-      let finalCaptured = '';
+      let latestTranscript = '';
 
       recognition.onstart = () => {
         setStatus('listening');
-        setInterimTranscript('');
-        setErrorMessage(null);
       };
 
       recognition.onresult = (event) => {
-        let interim = '';
-        let finalText = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const result = event.results[i];
-          const text = result[0]?.transcript ?? '';
-          if (result.isFinal) {
-            finalText += text;
-          } else {
-            interim += text;
-          }
+        let combined = '';
+        for (let i = 0; i < event.results.length; i++) {
+          combined += event.results[i][0]?.transcript ?? '';
         }
-        if (interim) {
-          setInterimTranscript(interim.trim());
-        }
-        if (finalText.trim()) {
-          finalCaptured = finalText.trim();
-          setInterimTranscript(finalCaptured);
+        const live = combined.trim();
+        if (live) {
+          latestTranscript = live;
+          // Print live spoken words straight into the search bar!
+          onTranscriptLiveRef.current(live);
         }
       };
 
@@ -221,28 +297,24 @@ export function useVoiceSearch({
           setStatus('idle');
           return;
         }
-        setStatus('error');
+        setStatus('idle');
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-          setErrorMessage(
-            'Microphone access was blocked. Allow mic permission in your browser, or tap a voice command below.'
+          onNoticeRef.current?.(
+            'Allow microphone access to speak, or type in English / Hinglish and press Enter for Smart Search.'
           );
         } else if (event.error === 'no-speech') {
-          setErrorMessage('No speech detected. Tap the microphone and speak clearly.');
-        } else if (event.error === 'network') {
-          setErrorMessage(
-            'Voice recognition service is currently unavailable. Tap a command below or type it in.'
-          );
+          onNoticeRef.current?.('No voice detected. Tap the mic and speak clearly.');
         } else {
-          setErrorMessage(
-            'Could not capture voice audio right now. Tap a quick command or type what you would like to do.'
+          onNoticeRef.current?.(
+            'Could not capture mic audio. Type your request and press Enter for Smart Search.'
           );
         }
       };
 
       recognition.onend = () => {
         recognitionRef.current = null;
-        if (finalCaptured) {
-          runTranscript(finalCaptured);
+        if (latestTranscript) {
+          void runSmartSearch(latestTranscript, { speak: true });
         } else {
           setStatus((prev) => (prev === 'listening' ? 'idle' : prev));
         }
@@ -251,16 +323,22 @@ export function useVoiceSearch({
       recognitionRef.current = recognition;
       recognition.start();
     } catch {
-      setStatus('error');
-      setErrorMessage(
-        'Could not start microphone listening. Tap a command below or type your request.'
+      setStatus('idle');
+      onNoticeRef.current?.(
+        'Could not start microphone. Type in English or Hinglish and press Enter for Smart Search.'
       );
     }
-  }, [runTranscript]);
+  }, [runSmartSearch]);
 
-  const toggleListening = useCallback(() => {
+  const toggleMic = useCallback(() => {
     if (status === 'listening') {
       stopListening();
+    } else if (status === 'speaking') {
+      stopVoiceOver();
+      setStatus('idle');
+    } else if (status === 'analyzing') {
+      abortControllerRef.current?.abort();
+      setStatus('idle');
     } else {
       startListening();
     }
@@ -276,13 +354,13 @@ export function useVoiceSearch({
       try {
         window.localStorage.setItem(VOICE_OVER_PREF_KEY, String(next));
       } catch {
-        // Ignore storage errors
+        // Ignore
       }
       return next;
     });
   }, []);
 
-  const replayLastSpoken = useCallback(() => {
+  const replayVoiceOver = useCallback(() => {
     if (!lastSpokenText) return;
     if (!voiceOverEnabledRef.current) {
       setVoiceOverEnabled(true);
@@ -296,49 +374,22 @@ export function useVoiceSearch({
     announce(lastSpokenText);
   }, [announce, lastSpokenText]);
 
-  const closePanel = useCallback(() => {
-    stopListening();
-    stopVoiceOver();
-    setPanelOpen(false);
-    setStatus('idle');
-  }, [stopListening]);
-
-  // Global keyboard shortcut: Alt+V opens voice search, Escape closes voice panel
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && e.key.toLowerCase() === 'v') {
-        e.preventDefault();
-        toggleListening();
-      } else if (e.key === 'Escape' && panelOpen) {
-        closePanel();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closePanel, panelOpen, toggleListening]);
-
   return {
-    panelOpen,
-    setPanelOpen,
     status,
     isListening: status === 'listening',
+    isAnalyzing: status === 'analyzing',
     isSpeaking: status === 'speaking',
-    speechSupported,
-    ttsSupported,
     voiceOverEnabled,
-    lang,
-    setLang,
-    interimTranscript,
-    lastTranscript,
-    lastActionSummary,
+    ttsSupported,
+    smartResult,
+    smartQuery,
+    smartError,
     lastSpokenText,
-    errorMessage,
-    startListening,
+    toggleMic,
     stopListening,
-    toggleListening,
+    runSmartSearch,
+    clearSmartResult,
     toggleVoiceOver,
-    runTranscript,
-    replayLastSpoken,
-    closePanel,
+    replayVoiceOver,
   };
 }

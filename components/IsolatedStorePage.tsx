@@ -93,15 +93,17 @@ import {
 import { scheduleIdleTask, useDebouncedValue } from '@/lib/use-debounced-value';
 import { useVoiceSearch } from '@/hooks/use-voice-search';
 import {
-  VoiceCommandDock,
-  VoiceFloatingTrigger,
+  SmartSearchInlineBanner,
   VoiceMicButton,
 } from './VoiceSearchPanel';
 import {
-  buildSearchResultAnnouncement,
   matchBestProductForVoice,
   type VoiceCommandAction,
 } from '@/lib/voice-commands';
+import {
+  resolveSmartMatchedProducts,
+  type SmartSearchResponse,
+} from '@/lib/smart-search-types';
 
 type MerchFilter =
   | 'all'
@@ -708,7 +710,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
     setSortBy('featured');
   }, []);
 
-  const handleVoiceAction = useCallback(
+  const handleDirectVoiceAction = useCallback(
     (action: VoiceCommandAction) => {
       if (action.type === 'navigate') {
         const params = new URLSearchParams();
@@ -718,135 +720,188 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
         const url = qs ? `${action.route}?${qs}` : action.route;
         showToast(action.spokenReply);
         router.push(url);
-        return { actionSummary: action.spokenReply };
+        return { spokenFeedback: action.spokenReply };
       }
 
       if (action.type === 'open-cart') {
         setCartInitialStep(action.checkout ? 'checkout' : 'cart');
         setCartDrawerOpen(true);
-        return { actionSummary: action.spokenReply };
+        return { spokenFeedback: action.spokenReply };
       }
 
       if (action.type === 'open-tracker') {
         setTrackerOrderId(null);
         setTrackerOpen(true);
-        return { actionSummary: action.spokenReply };
+        return { spokenFeedback: action.spokenReply };
       }
 
       if (action.type === 'open-orders') {
         setProfileInitialTab('orders');
         setProfileModalOpen(true);
-        return { actionSummary: action.spokenReply };
+        return { spokenFeedback: action.spokenReply };
       }
 
       if (action.type === 'open-login') {
         setLoginModalOpen(true);
-        return { actionSummary: action.spokenReply };
+        return { spokenFeedback: action.spokenReply };
       }
 
       if (action.type === 'clear-filters') {
         clearAllFilters();
         showToast('Cleared all search & filters');
-        return { actionSummary: action.spokenReply };
+        return { spokenFeedback: action.spokenReply };
+      }
+      return undefined;
+    },
+    [clearAllFilters, router, showToast]
+  );
+
+  const handleSmartSearchResult = useCallback(
+    (result: SmartSearchResponse, rawQuery: string) => {
+      if (result.action === 'navigate') {
+        const targetRoute =
+          result.targetDepartment === 'stationery'
+            ? '/stationery'
+            : result.targetDepartment === 'printing'
+              ? '/print'
+              : result.targetDepartment === 'gifts'
+                ? '/gifts'
+                : '/';
+        const params = new URLSearchParams();
+        if (result.suggestedKeyword && targetRoute !== '/') {
+          params.set('q', result.suggestedKeyword);
+        }
+        if (result.merchFilter && result.merchFilter !== 'all' && targetRoute !== '/') {
+          params.set('filter', result.merchFilter);
+        }
+        const qs = params.toString();
+        showToast(result.understandingNote);
+        router.push(qs ? `${targetRoute}?${qs}` : targetRoute);
+        return;
       }
 
-      if (action.type === 'add-to-cart') {
-        const matched = matchBestProductForVoice(action.query, storeProducts);
+      if (result.action === 'open-cart') {
+        setCartInitialStep('cart');
+        setCartDrawerOpen(true);
+        return;
+      }
+
+      if (result.action === 'open-tracker') {
+        setTrackerOrderId(null);
+        setTrackerOpen(true);
+        return;
+      }
+
+      if (result.action === 'open-orders') {
+        setProfileInitialTab('orders');
+        setProfileModalOpen(true);
+        return;
+      }
+
+      if (result.action === 'open-login') {
+        setLoginModalOpen(true);
+        return;
+      }
+
+      if (result.action === 'clear-filters') {
+        clearAllFilters();
+        showToast('Cleared all search & filters');
+        return;
+      }
+
+      if (result.action === 'add-to-cart') {
+        const matched =
+          resolveSmartMatchedProducts(result.matchedProductIds, storeProducts)[0] ??
+          matchBestProductForVoice(result.suggestedKeyword || rawQuery, storeProducts);
         if (matched && isProductAvailable(matched)) {
           const defaultVariant = matched.variants.options[0] ?? 'Standard';
-          handleAddToCart(matched, defaultVariant, action.quantity);
-          const reply = `Added ${action.quantity > 1 ? `${action.quantity} ` : ''}${matched.name} to your ${theme.shortName} cart.`;
-          return { actionSummary: reply, spokenFeedback: reply };
+          handleAddToCart(matched, defaultVariant, result.quantity || 1);
+          return;
         }
-        const notFound = matched
-          ? `${matched.name} is currently out of stock.`
-          : `Could not find ${action.query} in ${theme.shortName}. Showing search results instead.`;
-        if (!matched) setSearchQuery(action.query);
-        showToast(notFound);
-        return { actionSummary: notFound, spokenFeedback: notFound };
       }
 
-      if (action.type === 'open-product') {
-        const matched = matchBestProductForVoice(action.query, storeProducts);
+      if (result.action === 'open-product') {
+        const matched =
+          resolveSmartMatchedProducts(result.matchedProductIds, storeProducts)[0] ??
+          matchBestProductForVoice(result.suggestedKeyword || rawQuery, storeProducts);
         if (matched) {
           setDetailProduct(matched);
-          const reply = `Opening ${matched.name}.`;
-          return { actionSummary: reply, spokenFeedback: reply };
+          return;
         }
-        setSearchQuery(action.query);
-        const reply = `Searching ${theme.shortName} for ${action.query}.`;
-        return { actionSummary: reply, spokenFeedback: reply };
       }
 
-      // search-and-filter: apply all spoken search terms, price brackets, merch filters, and sort modes at once
-      const nextQuery = action.query;
-      const nextMerch = action.merchFilter ?? merchFilter;
-      const nextPrice = action.priceBracket ?? priceBracket;
-      const nextInStock = action.inStockOnly ?? inStockOnly;
-      const nextCustom = action.customizableOnly ?? customizableOnly;
+      // If all matched products belong strictly to another True Colors store, route there seamlessly!
+      const allMatched = resolveSmartMatchedProducts(result.matchedProductIds, catalog);
+      const inThisStore = allMatched.filter((p) => p.department === storeKey);
+      if (allMatched.length > 0 && inThisStore.length === 0) {
+        const otherDept = allMatched[0].department;
+        const otherTheme = STORE_THEMES[otherDept];
+        showToast(`Found in ${otherTheme.shortName} — switching store...`);
+        router.push(
+          `${otherTheme.route}?q=${encodeURIComponent(result.suggestedKeyword || rawQuery)}`
+        );
+        return;
+      }
 
-      setSearchQuery(nextQuery);
-      if (action.merchFilter !== undefined) setMerchFilter(action.merchFilter);
-      if (action.priceBracket !== undefined) setPriceBracket(action.priceBracket);
-      if (action.sortBy !== undefined) setSortBy(action.sortBy);
-      if (action.inStockOnly !== undefined) setInStockOnly(action.inStockOnly);
-      if (action.customizableOnly !== undefined) setCustomizableOnly(action.customizableOnly);
+      // Apply extracted filters cleanly in this store
+      if (result.priceBracket && result.priceBracket !== 'all') {
+        setPriceBracket(result.priceBracket);
+      }
+      if (result.merchFilter && result.merchFilter !== 'all') {
+        setMerchFilter(result.merchFilter);
+      } else if (inThisStore.length > 0) {
+        setMerchFilter('all');
+      }
+      if (result.sortBy && result.sortBy !== 'featured') {
+        setSortBy(result.sortBy);
+      }
+      if (result.inStockOnly) setInStockOnly(true);
+      if (result.customizableOnly) setCustomizableOnly(true);
 
       const catalogEl = document.getElementById('store-catalog');
       if (catalogEl) {
         catalogEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
-
-      const qLower = nextQuery.trim().toLowerCase();
-      const matchCount = indexedStoreProducts.filter(
-        ({ product: p, badges, hasSlabs, available, searchText }) => {
-          if (nextMerch === 'best-seller' && !badges.bestSeller) return false;
-          if (nextMerch === 'recommended' && !badges.recommended) return false;
-          if (nextMerch === 'new-arrival' && !badges.newArrival) return false;
-          if (nextMerch === 'bulk' && !hasSlabs) return false;
-          if (nextMerch === 'gifts-ready' && p.giftType !== 'ready') return false;
-          if (nextMerch === 'gifts-custom' && p.giftType !== 'custom') return false;
-          if (selectedSubcategories.length > 0 && !selectedSubcategories.includes(p.subcategory)) {
-            return false;
-          }
-          if (nextPrice === 'under-500' && p.price >= 500) return false;
-          if (nextPrice === '500-1500' && (p.price < 500 || p.price > 1500)) return false;
-          if (nextPrice === '1500-3000' && (p.price < 1500 || p.price > 3000)) return false;
-          if (nextPrice === 'above-3000' && p.price <= 3000) return false;
-          if (minRating > 0 && p.rating < minRating) return false;
-          if (nextInStock && !available) return false;
-          if (nextCustom && !p.customizable) return false;
-          if (qLower && !searchText.includes(qLower)) return false;
-          return true;
-        }
-      ).length;
-
-      const reply = nextQuery
-        ? buildSearchResultAnnouncement(nextQuery, matchCount)
-        : `${action.spokenReply} ${matchCount} ${matchCount === 1 ? 'item' : 'items'} shown.`;
-      return { actionSummary: reply, spokenFeedback: reply };
     },
-    [
-      clearAllFilters,
-      customizableOnly,
-      handleAddToCart,
-      inStockOnly,
-      indexedStoreProducts,
-      merchFilter,
-      minRating,
-      priceBracket,
-      router,
-      selectedSubcategories,
-      showToast,
-      storeProducts,
-      theme.shortName,
-    ]
+    [catalog, clearAllFilters, handleAddToCart, router, showToast, storeKey, storeProducts]
   );
 
   const voice = useVoiceSearch({
     currentStore: storeKey,
-    onExecuteAction: handleVoiceAction,
+    catalog,
+    onTranscriptLive: (liveText) => {
+      setSearchQuery(liveText);
+    },
+    onDirectAction: handleDirectVoiceAction,
+    onSmartResult: handleSmartSearchResult,
+    onNotice: showToast,
   });
+
+  // Active smart-matched products for this store when Smart Search ran on current query
+  const displayedProducts = useMemo(() => {
+    if (
+      voice.smartResult &&
+      voice.smartQuery.trim().toLowerCase() === searchQuery.trim().toLowerCase() &&
+      voice.smartResult.matchedProductIds.length > 0
+    ) {
+      const smartStoreItems = resolveSmartMatchedProducts(
+        voice.smartResult.matchedProductIds,
+        storeProducts
+      );
+      if (smartStoreItems.length > 0) {
+        const seen = new Set(smartStoreItems.map((p) => p.id));
+        const combined = [
+          ...smartStoreItems,
+          ...filteredProducts.filter((p) => !seen.has(p.id)),
+        ];
+        if (sortBy === 'price-asc') return [...combined].sort((a, b) => a.price - b.price);
+        if (sortBy === 'price-desc') return [...combined].sort((a, b) => b.price - a.price);
+        if (sortBy === 'rating') return [...combined].sort((a, b) => b.rating - a.rating);
+        return combined;
+      }
+    }
+    return filteredProducts;
+  }, [voice.smartResult, voice.smartQuery, searchQuery, storeProducts, filteredProducts, sortBy]);
 
   const activeFilterCount =
     (merchFilter !== 'all' ? 1 : 0) +
@@ -941,23 +996,45 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
             </div>
           </div>
 
-          {/* Center: Real-time Store Search Bar + Voice Search (Tablet/Desktop) */}
+          {/* Center: Real-time Store Search Bar + Inline Vibrating Voice Mic (Tablet/Desktop) */}
           <div className="flex-1 max-w-md hidden md:block">
             <div className="relative">
               <Search className="w-4 h-4 text-[#4B5563] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={theme.searchPlaceholder}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  voice.clearSmartResult();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchQuery.trim().length >= 2) {
+                    e.preventDefault();
+                    void voice.runSmartSearch(searchQuery, { speak: false });
+                  }
+                }}
+                placeholder={
+                  voice.isListening
+                    ? 'Listening... speak in English or Hinglish'
+                    : theme.searchPlaceholder
+                }
                 aria-label={`Search ${theme.shortName}`}
-                className={`w-full pl-10 ${searchQuery ? 'pr-[72px]' : 'pr-11'} py-2 text-sm bg-white border-2 border-[#111827] rounded-full text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]`}
+                className={`w-full pl-10 ${
+                  voice.isListening
+                    ? 'pr-[108px] bg-[#FFFDF5] ring-2 ring-[#D9F238] shadow-[3px_3px_0px_#D9F238]'
+                    : searchQuery
+                      ? 'pr-[72px] bg-white'
+                      : 'pr-11 bg-white'
+                } py-2 text-sm border-2 border-[#111827] rounded-full text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF] transition-shadow`}
               />
               <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                {searchQuery && (
+                {searchQuery && !voice.isListening && (
                   <button
                     type="button"
-                    onClick={() => setSearchQuery('')}
+                    onClick={() => {
+                      setSearchQuery('');
+                      voice.clearSmartResult();
+                    }}
                     aria-label="Clear search"
                     className="w-6 h-6 rounded-full flex items-center justify-center text-[#4B5563] hover:bg-[#F7F5EE] cursor-pointer"
                   >
@@ -965,9 +1042,8 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
                   </button>
                 )}
                 <VoiceMicButton
-                  isListening={voice.isListening}
-                  isSpeaking={voice.isSpeaking}
-                  onClick={voice.toggleListening}
+                  status={voice.status}
+                  onClick={voice.toggleMic}
                   size="sm"
                   accentHex={theme.accentHex}
                 />
@@ -1057,23 +1133,45 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
         </div>
       </header>
 
-      {/* Mobile Real-Time Search Bar + Voice Search (Non-sticky so header stays slim while scrolling) */}
+      {/* Mobile Real-Time Search Bar + Inline Vibrating Voice Mic */}
       <div className="md:hidden bg-[#F7F5EE] border-b-2 border-[#111827] px-3.5 py-2.5">
         <div className="relative">
           <Search className="w-4 h-4 text-[#4B5563] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={theme.searchPlaceholder}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              voice.clearSmartResult();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && searchQuery.trim().length >= 2) {
+                e.preventDefault();
+                void voice.runSmartSearch(searchQuery, { speak: false });
+              }
+            }}
+            placeholder={
+              voice.isListening
+                ? 'Listening... speak in English or Hinglish'
+                : theme.searchPlaceholder
+            }
             aria-label={`Search ${theme.shortName}`}
-            className={`w-full pl-10 ${searchQuery ? 'pr-20' : 'pr-12'} py-2.5 text-sm bg-white border-2 border-[#111827] rounded-full text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]`}
+            className={`w-full pl-10 ${
+              voice.isListening
+                ? 'pr-[116px] bg-[#FFFDF5] ring-2 ring-[#D9F238]'
+                : searchQuery
+                  ? 'pr-20 bg-white'
+                  : 'pr-12 bg-white'
+            } py-2.5 text-sm border-2 border-[#111827] rounded-full text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]`}
           />
           <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
-            {searchQuery && (
+            {searchQuery && !voice.isListening && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  voice.clearSmartResult();
+                }}
                 aria-label="Clear search"
                 className="w-8 h-8 rounded-full flex items-center justify-center text-[#4B5563] cursor-pointer"
               >
@@ -1081,9 +1179,8 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
               </button>
             )}
             <VoiceMicButton
-              isListening={voice.isListening}
-              isSpeaking={voice.isSpeaking}
-              onClick={voice.toggleListening}
+              status={voice.status}
+              onClick={voice.toggleMic}
               size="md"
               accentHex={theme.accentHex}
             />
@@ -1434,18 +1531,29 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
               onClick={() => setMobileFiltersOpen(false)}
               className="lg:hidden tactile-btn w-full min-h-[42px] px-4 py-2 text-xs font-extrabold uppercase tracking-wider bg-[#172554] text-[#D9F238] rounded-full cursor-pointer"
             >
-              Show {filteredProducts.length}{' '}
-              {filteredProducts.length === 1 ? 'Product' : 'Products'}
+              Show {displayedProducts.length}{' '}
+              {displayedProducts.length === 1 ? 'Product' : 'Products'}
             </button>
           </aside>
 
           {/* Product Grid */}
           <div className="lg:col-span-9">
+            <SmartSearchInlineBanner
+              isListening={voice.isListening}
+              isAnalyzing={voice.isAnalyzing}
+              smartResult={voice.smartResult}
+              smartError={voice.smartError}
+              voiceOverEnabled={voice.voiceOverEnabled}
+              ttsSupported={voice.ttsSupported}
+              onToggleVoiceOver={voice.toggleVoiceOver}
+              onClear={voice.clearSmartResult}
+            />
+
             <div className="flex items-center justify-between gap-2 mb-4 text-xs text-[#4B5563]">
               <p className="font-semibold">
                 Showing{' '}
-                <strong className="font-mono text-[#111827]">{filteredProducts.length}</strong>{' '}
-                {filteredProducts.length === 1 ? 'item' : 'items'} in {theme.shortName}
+                <strong className="font-mono text-[#111827]">{displayedProducts.length}</strong>{' '}
+                {displayedProducts.length === 1 ? 'item' : 'items'} in {theme.shortName}
                 {searchQuery ? ` for "${searchQuery}"` : ''}
               </p>
               {customerProfile.isSignedIn && (
@@ -1456,29 +1564,46 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
               )}
             </div>
 
-            {filteredProducts.length === 0 ? (
-              <div className="bg-white border-2 border-[#111827] rounded-2xl shadow-[4px_4px_0px_#111827] p-12 text-center">
+            {displayedProducts.length === 0 ? (
+              <div className="bg-white border-2 border-[#111827] rounded-2xl shadow-[4px_4px_0px_#111827] p-10 sm:p-12 text-center">
                 <p className="font-display text-xl font-extrabold text-[#111827]">
                   No {theme.shortName.toLowerCase()} products match your filters
                 </p>
                 <p className="mt-2 text-sm text-[#4B5563]">
-                  Try clearing your search term or resetting price and category filters.
+                  {searchQuery
+                    ? 'Try Smart Search to understand Hinglish, budgets, or product descriptions — or reset your filters.'
+                    : 'Try clearing your search term or resetting price and category filters.'}
                 </p>
-                <button
-                  type="button"
-                  onClick={clearAllFilters}
-                  className="tactile-btn mt-5 px-6 py-2.5 text-xs font-bold uppercase tracking-wider bg-[#172554] text-[#F7F5EE] rounded-full cursor-pointer"
-                >
-                  Reset All Filters
-                </button>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => void voice.runSmartSearch(searchQuery, { speak: false })}
+                      disabled={voice.isAnalyzing}
+                      className="tactile-btn px-6 py-2.5 text-xs font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] rounded-full cursor-pointer disabled:opacity-60"
+                    >
+                      {voice.isAnalyzing ? 'Understanding...' : 'Run Smart Search'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearAllFilters();
+                      voice.clearSmartResult();
+                    }}
+                    className="tactile-btn px-6 py-2.5 text-xs font-bold uppercase tracking-wider bg-[#172554] text-[#F7F5EE] rounded-full cursor-pointer"
+                  >
+                    Reset All Filters
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
-                {filteredProducts.map((product, idx) => {
+                {displayedProducts.map((product, idx) => {
                   const shouldShowInlineHoarding =
                     inlineGridHoardings.length > 0 &&
                     (idx + 1) % 3 === 0 &&
-                    idx < filteredProducts.length - 1;
+                    idx < displayedProducts.length - 1;
                   const hoardingForSlot = shouldShowInlineHoarding
                     ? inlineGridHoardings[
                         Math.floor(idx / 3) % inlineGridHoardings.length
@@ -1670,37 +1795,6 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
           }}
         />
       )}
-
-      {/* Voice Search & Voice-Over Controls */}
-      <VoiceFloatingTrigger
-        isListening={voice.isListening}
-        isSpeaking={voice.isSpeaking}
-        panelOpen={voice.panelOpen}
-        onClick={voice.toggleListening}
-        accentHex={theme.accentHex}
-      />
-
-      <VoiceCommandDock
-        open={voice.panelOpen}
-        storeContext={storeKey}
-        accentHex={theme.accentHex}
-        status={voice.status}
-        speechSupported={voice.speechSupported}
-        ttsSupported={voice.ttsSupported}
-        voiceOverEnabled={voice.voiceOverEnabled}
-        lang={voice.lang}
-        interimTranscript={voice.interimTranscript}
-        lastTranscript={voice.lastTranscript}
-        lastActionSummary={voice.lastActionSummary}
-        lastSpokenText={voice.lastSpokenText}
-        errorMessage={voice.errorMessage}
-        onToggleListening={voice.toggleListening}
-        onToggleVoiceOver={voice.toggleVoiceOver}
-        onChangeLang={voice.setLang}
-        onRunTranscript={voice.runTranscript}
-        onReplaySpoken={voice.replayLastSpoken}
-        onClose={voice.closePanel}
-      />
     </div>
   );
 }

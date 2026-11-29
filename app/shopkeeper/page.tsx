@@ -2,8 +2,9 @@ import type { Metadata } from 'next';
 import ShopkeeperPortal from '@/components/ShopkeeperPortal';
 
 export const metadata: Metadata = {
-  title: 'Owner Backoffice — True Colors',
-  description: 'Private shopkeeper inventory, order fulfillment, and legal compliance portal for True Colors.',
+  title: 'Website Designer — True Colors Shopkeeper',
+  description:
+    'Interactive full-screen visual website designer for True Colors: click any text to edit live and drag buttons or elements anywhere.',
   robots: {
     index: false,
     follow: false,

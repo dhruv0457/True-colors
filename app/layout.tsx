@@ -5,6 +5,7 @@ import {
   IBM_Plex_Mono,
 } from 'next/font/google';
 import './globals.css';
+import VisualEditsRuntime from '@/components/VisualEditsRuntime';
 
 const bricolageGrotesque = Bricolage_Grotesque({
   subsets: ['latin'],
@@ -86,6 +87,7 @@ export default function RootLayout({
         className="bg-[#F7F5EE] text-[#111827] font-sans antialiased selection:bg-[#D9F238] selection:text-[#111827]"
       >
         {children}
+        <VisualEditsRuntime />
       </body>
     </html>
   );
