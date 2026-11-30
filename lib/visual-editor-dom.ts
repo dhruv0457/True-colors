@@ -10,6 +10,8 @@ export const APPLIED_PATCH_ATTR = 'data-tc-ve-applied';
 export const HIGHLIGHT_ATTR = 'data-tc-ve-hl';
 export const EDITING_ATTR = 'data-tc-ve-editing';
 export const DRAGGING_ATTR = 'data-tc-ve-dragging';
+export const RESIZING_ATTR = 'data-tc-ve-resizing';
+const INLINE_PROMOTED_ATTR = 'data-tc-ve-inline-block';
 
 const NON_SELECTABLE_TAGS = new Set([
   'HTML',
@@ -412,6 +414,11 @@ export function applyPatchToElement(el: HTMLElement, patch: ElementPatch): void 
     el.style.transform = '';
   }
 
+  const hasCustomSize = patch.width !== undefined || patch.height !== undefined;
+  el.style.width = patch.width !== undefined ? `${patch.width}px` : '';
+  el.style.height = patch.height !== undefined ? `${patch.height}px` : '';
+  el.style.boxSizing = hasCustomSize ? 'border-box' : '';
+
   el.style.color = patch.color ?? '';
   el.style.backgroundColor = patch.backgroundColor ?? '';
   el.style.fontSize = patch.fontSize ? `${patch.fontSize}px` : '';
@@ -422,7 +429,19 @@ export function applyPatchToElement(el: HTMLElement, patch: ElementPatch): void 
 
   if (patch.hidden) {
     el.style.display = 'none';
+  } else if (hasCustomSize) {
+    const computedDisplay =
+      typeof window !== 'undefined' ? window.getComputedStyle(el).display : '';
+    if (computedDisplay === 'inline') {
+      el.setAttribute(INLINE_PROMOTED_ATTR, '1');
+      el.style.display = 'inline-block';
+    } else if (el.style.display === 'none') {
+      el.style.display = '';
+    }
   } else {
+    if (el.hasAttribute(INLINE_PROMOTED_ATTR)) {
+      el.removeAttribute(INLINE_PROMOTED_ATTR);
+    }
     el.style.display = '';
   }
 }
@@ -430,6 +449,9 @@ export function applyPatchToElement(el: HTMLElement, patch: ElementPatch): void 
 export function clearPatchFromElement(el: HTMLElement): void {
   restoreOriginalText(el);
   el.style.transform = '';
+  el.style.width = '';
+  el.style.height = '';
+  el.style.boxSizing = '';
   el.style.color = '';
   el.style.backgroundColor = '';
   el.style.fontSize = '';
@@ -438,6 +460,7 @@ export function clearPatchFromElement(el: HTMLElement): void {
   el.style.textAlign = '';
   el.style.order = '';
   el.style.display = '';
+  el.removeAttribute(INLINE_PROMOTED_ATTR);
   el.removeAttribute(APPLIED_PATCH_ATTR);
 }
 

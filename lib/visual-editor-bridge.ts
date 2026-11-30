@@ -19,6 +19,8 @@ export interface SelectedElementSnapshot {
   computedFontSize: number;
   computedFontWeight: string;
   computedBorderRadius: number;
+  computedWidth: number;
+  computedHeight: number;
   computedTextAlign: EditableTextAlign;
   hasFlexOrGridParent: boolean;
   isEditingInline: boolean;

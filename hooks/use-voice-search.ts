@@ -242,7 +242,7 @@ export function useVoiceSearch({
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor || !isSpeechRecognitionSupported()) {
       onNoticeRef.current?.(
-        'Voice mic is not supported in this browser — type in English or Hinglish and press Enter for Smart Search.'
+        'Voice mic is not supported in this browser — type what you need and press Enter for Smart Search.'
       );
       return;
     }
@@ -300,7 +300,7 @@ export function useVoiceSearch({
         setStatus('idle');
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           onNoticeRef.current?.(
-            'Allow microphone access to speak, or type in English / Hinglish and press Enter for Smart Search.'
+            'Allow microphone access to speak, or type your request and press Enter for Smart Search.'
           );
         } else if (event.error === 'no-speech') {
           onNoticeRef.current?.('No voice detected. Tap the mic and speak clearly.');
@@ -325,7 +325,7 @@ export function useVoiceSearch({
     } catch {
       setStatus('idle');
       onNoticeRef.current?.(
-        'Could not start microphone. Type in English or Hinglish and press Enter for Smart Search.'
+        'Could not start microphone. Type what you need and press Enter for Smart Search.'
       );
     }
   }, [runSmartSearch]);

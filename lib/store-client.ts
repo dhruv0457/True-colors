@@ -359,20 +359,26 @@ export async function readStoreOrdersAsync(store: Department): Promise<OrderReco
   }
 }
 
-export function saveStoreOrders(store: Department, orders: OrderRecord[]): void {
+export async function saveStoreOrdersAsync(
+  store: Department,
+  orders: OrderRecord[]
+): Promise<void> {
   if (typeof window === 'undefined') return;
   decryptedOrdersCache[store] = orders;
-  void encryptSensitiveJson(orders).then((envelope) => {
-    try {
-      if (envelope) {
-        window.localStorage.setItem(getStoreOrdersKey(store), JSON.stringify(envelope));
-      } else {
-        window.localStorage.setItem(getStoreOrdersKey(store), JSON.stringify(orders));
-      }
-    } catch {
-      // Ignore quota errors
+  try {
+    const envelope = await encryptSensitiveJson(orders);
+    if (envelope) {
+      window.localStorage.setItem(getStoreOrdersKey(store), JSON.stringify(envelope));
+    } else {
+      window.localStorage.setItem(getStoreOrdersKey(store), JSON.stringify(orders));
     }
-  });
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function saveStoreOrders(store: Department, orders: OrderRecord[]): void {
+  void saveStoreOrdersAsync(store, orders);
 }
 
 export async function readAllStoresOrdersAsync(): Promise<OrderRecord[]> {
@@ -390,7 +396,73 @@ export async function readAllStoresOrdersAsync(): Promise<OrderRecord[]> {
       }
     }
   }
+
+  // Include any legacy orders created before per-store partitioning
+  try {
+    const legacyRaw = window.localStorage.getItem('vp_store_orders_v1');
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as OrderRecord[];
+      if (Array.isArray(legacy)) {
+        for (const ord of legacy) {
+          if (ord?.orderId && !seen.has(ord.orderId)) {
+            seen.add(ord.orderId);
+            combined.push({ ...ord, storeKey: ord.storeKey ?? 'stationery' });
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore
+  }
+
   return combined;
+}
+
+/**
+ * Safely mutates an order across encrypted per-store buckets and returns the updated order.
+ */
+export async function updateOrderRecordAcrossStoresAsync(
+  orderId: string,
+  storeKey: Department | undefined,
+  updater: (order: OrderRecord) => OrderRecord
+): Promise<OrderRecord | null> {
+  if (typeof window === 'undefined') return null;
+  const targets: Department[] = storeKey
+    ? [storeKey]
+    : ['stationery', 'printing', 'gifts'];
+
+  let updatedOrder: OrderRecord | null = null;
+  for (const store of targets) {
+    const list = await readStoreOrdersAsync(store);
+    if (list.some((o) => o.orderId === orderId)) {
+      const next = list.map((o) => {
+        if (o.orderId !== orderId) return o;
+        updatedOrder = updater(o);
+        return updatedOrder;
+      });
+      await saveStoreOrdersAsync(store, next);
+    }
+  }
+
+  // Keep legacy bucket synced if order lived there
+  try {
+    const legacyRaw = window.localStorage.getItem('vp_store_orders_v1');
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as OrderRecord[];
+      if (Array.isArray(legacy) && legacy.some((o) => o.orderId === orderId)) {
+        const next = legacy.map((o) => {
+          if (o.orderId !== orderId) return o;
+          updatedOrder = updater(o);
+          return updatedOrder;
+        });
+        window.localStorage.setItem('vp_store_orders_v1', JSON.stringify(next));
+      }
+    }
+  } catch {
+    // Ignore
+  }
+
+  return updatedOrder;
 }
 
 export function updateOrderPaymentStatusAcrossStores(
@@ -400,10 +472,6 @@ export function updateOrderPaymentStatusAcrossStores(
   options?: { nextStep?: 1 | 2 | 3 | 4; nextStatusLabel?: string; note?: string }
 ): void {
   if (typeof window === 'undefined') return;
-  const targets: Department[] = storeKey
-    ? [storeKey]
-    : ['stationery', 'printing', 'gifts'];
-
   const verifiedAt =
     paymentStatus === 'verified'
       ? new Date().toLocaleString('en-IN', {
@@ -414,24 +482,14 @@ export function updateOrderPaymentStatusAcrossStores(
         })
       : undefined;
 
-  for (const store of targets) {
-    const list = readStoreOrders(store);
-    if (list.some((o) => o.orderId === orderId)) {
-      const next = list.map((o) =>
-        o.orderId === orderId
-          ? {
-              ...o,
-              paymentStatus,
-              paymentVerifiedAt: verifiedAt ?? o.paymentVerifiedAt,
-              paymentNote: options?.note ?? o.paymentNote,
-              statusStep: options?.nextStep ?? o.statusStep,
-              statusLabel: options?.nextStatusLabel ?? o.statusLabel,
-            }
-          : o
-      );
-      saveStoreOrders(store, next);
-    }
-  }
+  void updateOrderRecordAcrossStoresAsync(orderId, storeKey, (o) => ({
+    ...o,
+    paymentStatus,
+    paymentVerifiedAt: verifiedAt ?? o.paymentVerifiedAt,
+    paymentNote: options?.note ?? o.paymentNote,
+    statusStep: options?.nextStep ?? o.statusStep,
+    statusLabel: options?.nextStatusLabel ?? o.statusLabel,
+  }));
 }
 
 /**

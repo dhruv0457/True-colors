@@ -238,6 +238,10 @@
   transition: none !important;
 }
 
+[data-tc-ve-resizing="1"] {
+  transition: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tc-marquee-track,
   .tc-banner-blink,

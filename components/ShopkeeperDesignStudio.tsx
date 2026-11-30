@@ -347,6 +347,8 @@ export default function ShopkeeperDesignStudio({ onLock }: ShopkeeperDesignStudi
     selectedPatch?.borderRadius ?? selectedInfo?.computedBorderRadius ?? 0;
   const effectiveDx = selectedPatch?.dx ?? 0;
   const effectiveDy = selectedPatch?.dy ?? 0;
+  const effectiveWidth = selectedPatch?.width;
+  const effectiveHeight = selectedPatch?.height;
   const effectiveOrder = selectedPatch?.order ?? 0;
   const effectiveColor = selectedPatch?.color ?? selectedInfo?.computedColor ?? '#111827';
   const effectiveBg = selectedPatch?.backgroundColor ?? selectedInfo?.computedBackground ?? '';
@@ -696,7 +698,8 @@ export default function ShopkeeperDesignStudio({ onLock }: ShopkeeperDesignStudi
                     &ldquo;Stationary Customer&rdquo;).
                   </p>
                   <p className="text-[#94A3B8]">
-                    2. Press and drag any button or card to move it across the layout.
+                    2. Drag any button or card to move it, or pull its edge and corner handles to
+                    resize its width and height.
                   </p>
                   <p className="text-[#94A3B8]">
                     3. Changes auto-save and appear on the live website right away.
@@ -812,6 +815,61 @@ export default function ShopkeeperDesignStudio({ onLock }: ShopkeeperDesignStudi
                     />
                   </div>
                 )}
+
+                {/* Size (Width & Height) Controls */}
+                <div className="space-y-2.5 pt-3 border-t border-[#1E293B]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-white">Size (W × H)</span>
+                    {(effectiveWidth !== undefined || effectiveHeight !== undefined) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSelectedPatch({ width: undefined, height: undefined })
+                        }
+                        className="text-[11px] font-semibold text-[#93C5FD] hover:underline cursor-pointer"
+                      >
+                        Reset Size
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1">
+                      <span className="block text-[11px] font-mono text-[#94A3B8]">Width (px)</span>
+                      <input
+                        type="number"
+                        min={24}
+                        max={2400}
+                        placeholder={String(selectedInfo.computedWidth || '')}
+                        value={effectiveWidth ?? ''}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateSelectedPatch({
+                            width: raw === '' ? undefined : Number(raw),
+                          });
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-md bg-[#1E293B] border border-[#334155] text-xs font-mono tabular-nums text-white placeholder:text-[#64748B]"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-[11px] font-mono text-[#94A3B8]">Height (px)</span>
+                      <input
+                        type="number"
+                        min={20}
+                        max={2400}
+                        placeholder={String(selectedInfo.computedHeight || '')}
+                        value={effectiveHeight ?? ''}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateSelectedPatch({
+                            height: raw === '' ? undefined : Number(raw),
+                          });
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-md bg-[#1E293B] border border-[#334155] text-xs font-mono tabular-nums text-white placeholder:text-[#64748B]"
+                      />
+                    </label>
+                  </div>
+                </div>
 
                 {/* Position & Drag Controls */}
                 <div className="space-y-2.5 pt-3 border-t border-[#1E293B]">

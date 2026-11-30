@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   EMPTY_VISUAL_EDITS_DOC,
   buildTranslateTransform,
+  computeResizedGeometry,
   countPageEdits,
   countTotalEdits,
   createInitialHistory,
@@ -120,3 +121,92 @@ test('undo and redo history restores exact snapshots', () => {
   hist = redoHistory(hist);
   assert.equal(hist.present.pages['/']['h1'].text, 'Second');
 });
+
+test('computeResizedGeometry handles east/south resize, west/north edge anchoring, clamping, and snap', () => {
+  // Dragging right edge wider
+  const east = computeResizedGeometry({
+    direction: 'e',
+    startWidth: 200,
+    startHeight: 48,
+    startDx: 0,
+    startDy: 0,
+    deltaX: 65,
+    deltaY: 20,
+  });
+  assert.equal(east.width, 265);
+  assert.equal(east.height, undefined);
+  assert.equal(east.dx, 0);
+  assert.equal(east.dy, 0);
+
+  // Dragging left edge leftwards grows width and shifts dx left to anchor the right edge
+  const west = computeResizedGeometry({
+    direction: 'w',
+    startWidth: 200,
+    startHeight: 48,
+    startDx: 10,
+    startDy: 0,
+    deltaX: -40,
+    deltaY: 0,
+  });
+  assert.equal(west.width, 240);
+  assert.equal(west.dx, -30);
+
+  // Dragging top-left corner clamps to minimum dimensions and anchors bottom-right edge
+  const nwClamped = computeResizedGeometry({
+    direction: 'nw',
+    startWidth: 100,
+    startHeight: 40,
+    startDx: 0,
+    startDy: 0,
+    deltaX: 500,
+    deltaY: 500,
+  });
+  assert.equal(nwClamped.width, 24);
+  assert.equal(nwClamped.height, 20);
+  assert.equal(nwClamped.dx, 76);
+  assert.equal(nwClamped.dy, 20);
+
+  // Dragging bottom-right corner with 8px snap enabled
+  const seSnap = computeResizedGeometry({
+    direction: 'se',
+    startWidth: 160,
+    startHeight: 44,
+    startDx: 0,
+    startDy: 0,
+    deltaX: 19,
+    deltaY: 11,
+    snapGrid: 8,
+    snapEnabled: true,
+  });
+  assert.equal(seSnap.width, 176);
+  assert.equal(seSnap.height, 56);
+});
+
+test('mergeElementPatch and sanitizer persist and clean width/height values', () => {
+  let doc = mergeElementPatch(EMPTY_VISUAL_EDITS_DOC, '/', 'a:nth-of-type(1)', {
+    width: 310,
+    height: 62,
+  });
+  assert.equal(doc.pages['/']['a:nth-of-type(1)'].width, 310);
+  assert.equal(doc.pages['/']['a:nth-of-type(1)'].height, 62);
+
+  // Resetting width and height clears the patch cleanly
+  doc = mergeElementPatch(doc, '/', 'a:nth-of-type(1)', {
+    width: undefined,
+    height: undefined,
+  });
+  assert.equal(countTotalEdits(doc), 0);
+
+  // Sanitizer clamps extreme dimensions
+  const clean = sanitizeVisualEditsDocument({
+    version: 1,
+    pages: {
+      '/': {
+        'div:nth-of-type(1)': { width: 5, height: 99999 },
+      },
+    },
+  });
+  assert.equal(clean.pages['/']['div:nth-of-type(1)'].width, 24);
+  assert.equal(clean.pages['/']['div:nth-of-type(1)'].height, 2400);
+});
+

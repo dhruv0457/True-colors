@@ -762,8 +762,8 @@ export default function LandingPageApp() {
                 }}
                 placeholder={
                   voice.isListening
-                    ? 'Listening... speak in English or Hinglish'
-                    : 'Search or speak (English / Hinglish)...'
+                    ? 'Listening... speak now'
+                    : 'Search or speak...'
                 }
                 aria-label="Search products across Stationery, Print Studio, and Gifts"
                 className={`w-full pl-10 ${
@@ -953,8 +953,8 @@ export default function LandingPageApp() {
                   }}
                   placeholder={
                     voice.isListening
-                      ? 'Listening... speak in English or Hinglish'
-                      : 'Search or speak (English / Hinglish)...'
+                      ? 'Listening... speak now'
+                      : 'Search or speak...'
                   }
                   aria-label="Search products across all stores"
                   className={`w-full h-11 pl-10 ${
@@ -1158,7 +1158,7 @@ export default function LandingPageApp() {
                             No exact keyword match for &ldquo;{globalQuery}&rdquo;
                           </p>
                           <p className="text-xs text-[#4B5563] mt-1">
-                            Press Enter or tap Smart Search below to understand Hindi, Hinglish, budgets, or descriptions:
+                            Press Enter or tap Smart Search below to search by budget, use case, or description:
                           </p>
                         </div>
                         <button

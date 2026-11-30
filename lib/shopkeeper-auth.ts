@@ -24,9 +24,12 @@ function getAuthState(): GlobalAuthState {
   return globalForAuth.__vpShopkeeperAuth;
 }
 
+export const SHOPKEEPER_COOKIE_NAME = 'tc_shopkeeper_session';
+export const SHOPKEEPER_SESSION_TTL_SECONDS = 60 * 60 * 8; // 8 hours
+
 export function getAuthMode(): 'env' | 'claimed' | 'setup' {
-  const envPass = process.env.SHOPKEEPER_PASSCODE?.trim();
-  if (envPass && envPass.length > 0) return 'env';
+  const envPass = process.env.SHOPKEEPER_PASSCODE;
+  if (typeof envPass === 'string' && envPass.trim().length > 0) return 'env';
   const state = getAuthState();
   if (state.claimedHashHex && state.claimedSalt) return 'claimed';
   return 'setup';
@@ -42,15 +45,33 @@ export function claimInitialPasscode(passcode: string): boolean {
   return true;
 }
 
+export function updateClaimedPasscode(nextPasscode: string): boolean {
+  // Never override a configured SHOPKEEPER_PASSCODE environment secret
+  if (getAuthMode() === 'env') return false;
+  const state = getAuthState();
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(nextPasscode, salt, 64).toString('hex');
+  state.claimedSalt = salt;
+  state.claimedHashHex = hash;
+  return true;
+}
+
 export function verifyPasscode(candidate: string): boolean {
   const mode = getAuthMode();
   if (mode === 'setup') return false;
 
   if (mode === 'env') {
-    const envPass = process.env.SHOPKEEPER_PASSCODE?.trim() ?? '';
+    const envPass = process.env.SHOPKEEPER_PASSCODE ?? '';
     const a = crypto.createHash('sha256').update(candidate).digest();
     const b = crypto.createHash('sha256').update(envPass).digest();
-    return crypto.timingSafeEqual(a, b);
+    if (crypto.timingSafeEqual(a, b)) return true;
+    // Also match trimmed envPass if user pasted without trailing newline from .env
+    const envTrimmed = envPass.trim();
+    if (envTrimmed !== envPass) {
+      const c = crypto.createHash('sha256').update(envTrimmed).digest();
+      return crypto.timingSafeEqual(a, c);
+    }
+    return false;
   }
 
   const state = getAuthState();
@@ -61,7 +82,7 @@ export function verifyPasscode(candidate: string): boolean {
   return crypto.timingSafeEqual(candidateHash, storedHash);
 }
 
-const SESSION_TTL_MS = 1000 * 60 * 60 * 8; // 8 hours
+const SESSION_TTL_MS = SHOPKEEPER_SESSION_TTL_SECONDS * 1000;
 
 export function issueSessionToken(): string {
   const state = getAuthState();

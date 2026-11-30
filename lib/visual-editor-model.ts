@@ -4,12 +4,16 @@ export const VISUAL_EDITS_VERSION = 1;
 export type EditableTextAlign = 'left' | 'center' | 'right';
 export type EditableFontWeight = '400' | '500' | '600' | '700' | '800';
 
+export type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+
 export interface ElementPatch {
   text?: string;
   originalText?: string;
   label?: string;
   dx?: number;
   dy?: number;
+  width?: number;
+  height?: number;
   color?: string;
   backgroundColor?: string;
   fontSize?: number;
@@ -42,6 +46,9 @@ export const EMPTY_VISUAL_EDITS_DOC: VisualSiteEditsDocument = {
 
 const MAX_HISTORY_ENTRIES = 50;
 const MAX_OFFSET_PX = 2400;
+export const MIN_ELEMENT_WIDTH = 24;
+export const MIN_ELEMENT_HEIGHT = 20;
+export const MAX_ELEMENT_DIMENSION = 2400;
 const MIN_FONT_SIZE = 10;
 const MAX_FONT_SIZE = 96;
 const MAX_BORDER_RADIUS = 999;
@@ -65,6 +72,86 @@ export function snapOffset(value: number, gridSize = 8, enabled = false): number
   const clamped = Math.max(-MAX_OFFSET_PX, Math.min(MAX_OFFSET_PX, value));
   if (!enabled || gridSize <= 1) return Math.round(clamped);
   return Math.round(clamped / gridSize) * gridSize;
+}
+
+export interface ResizeGeometryInput {
+  direction: ResizeDirection;
+  startWidth: number;
+  startHeight: number;
+  startDx: number;
+  startDy: number;
+  deltaX: number;
+  deltaY: number;
+  minWidth?: number;
+  minHeight?: number;
+  maxWidth?: number;
+  maxHeight?: number;
+  snapGrid?: number;
+  snapEnabled?: boolean;
+}
+
+export interface ResizeGeometryResult {
+  width?: number;
+  height?: number;
+  dx: number;
+  dy: number;
+  affectsWidth: boolean;
+  affectsHeight: boolean;
+}
+
+export function computeResizedGeometry({
+  direction,
+  startWidth,
+  startHeight,
+  startDx,
+  startDy,
+  deltaX,
+  deltaY,
+  minWidth = MIN_ELEMENT_WIDTH,
+  minHeight = MIN_ELEMENT_HEIGHT,
+  maxWidth = MAX_ELEMENT_DIMENSION,
+  maxHeight = MAX_ELEMENT_DIMENSION,
+  snapGrid = 8,
+  snapEnabled = false,
+}: ResizeGeometryInput): ResizeGeometryResult {
+  const safeStartW = Math.max(minWidth, Math.round(startWidth || minWidth));
+  const safeStartH = Math.max(minHeight, Math.round(startHeight || minHeight));
+  const safeStartDx = Math.round(startDx || 0);
+  const safeStartDy = Math.round(startDy || 0);
+
+  const affectsWest = direction === 'w' || direction === 'nw' || direction === 'sw';
+  const affectsEast = direction === 'e' || direction === 'ne' || direction === 'se';
+  const affectsNorth = direction === 'n' || direction === 'nw' || direction === 'ne';
+  const affectsSouth = direction === 's' || direction === 'sw' || direction === 'se';
+
+  const affectsWidth = affectsWest || affectsEast;
+  const affectsHeight = affectsNorth || affectsSouth;
+
+  const snapDim = (raw: number, min: number, max: number) => {
+    const snapped = snapEnabled && snapGrid > 1 ? Math.round(raw / snapGrid) * snapGrid : Math.round(raw);
+    return Math.max(min, Math.min(max, snapped));
+  };
+
+  let width: number | undefined;
+  let height: number | undefined;
+  let dx = safeStartDx;
+  let dy = safeStartDy;
+
+  if (affectsEast) {
+    width = snapDim(safeStartW + deltaX, minWidth, maxWidth);
+  } else if (affectsWest) {
+    width = snapDim(safeStartW - deltaX, minWidth, maxWidth);
+    dx = Math.max(-MAX_OFFSET_PX, Math.min(MAX_OFFSET_PX, safeStartDx + (safeStartW - width)));
+  }
+
+  if (affectsSouth) {
+    height = snapDim(safeStartH + deltaY, minHeight, maxHeight);
+  } else if (affectsNorth) {
+    height = snapDim(safeStartH - deltaY, minHeight, maxHeight);
+    dy = Math.max(-MAX_OFFSET_PX, Math.min(MAX_OFFSET_PX, safeStartDy + (safeStartH - height)));
+  }
+
+  return { width, height, dx, dy, affectsWidth, affectsHeight };
 }
 
 export function sanitizeCssColor(value: unknown): string | undefined {
@@ -93,6 +180,12 @@ export function sanitizeElementPatch(raw: unknown): ElementPatch | null {
   }
   if (typeof rec.dy === 'number' && Number.isFinite(rec.dy) && Math.round(rec.dy) !== 0) {
     clean.dy = Math.max(-MAX_OFFSET_PX, Math.min(MAX_OFFSET_PX, Math.round(rec.dy)));
+  }
+  if (typeof rec.width === 'number' && Number.isFinite(rec.width) && Math.round(rec.width) > 0) {
+    clean.width = Math.max(MIN_ELEMENT_WIDTH, Math.min(MAX_ELEMENT_DIMENSION, Math.round(rec.width)));
+  }
+  if (typeof rec.height === 'number' && Number.isFinite(rec.height) && Math.round(rec.height) > 0) {
+    clean.height = Math.max(MIN_ELEMENT_HEIGHT, Math.min(MAX_ELEMENT_DIMENSION, Math.round(rec.height)));
   }
 
   const color = sanitizeCssColor(rec.color);
@@ -140,6 +233,8 @@ export function hasEffectiveChanges(patch: ElementPatch): boolean {
     patch.text !== undefined ||
     (patch.dx !== undefined && patch.dx !== 0) ||
     (patch.dy !== undefined && patch.dy !== 0) ||
+    (patch.width !== undefined && patch.width > 0) ||
+    (patch.height !== undefined && patch.height > 0) ||
     patch.color !== undefined ||
     patch.backgroundColor !== undefined ||
     patch.fontSize !== undefined ||
@@ -215,6 +310,8 @@ export function mergeElementPatch(
   // Clean cleared/default fields
   if (patch.dx === 0) delete combined.dx;
   if (patch.dy === 0) delete combined.dy;
+  if ('width' in patch && (patch.width === undefined || patch.width <= 0)) delete combined.width;
+  if ('height' in patch && (patch.height === undefined || patch.height <= 0)) delete combined.height;
   if (patch.hidden === false) delete combined.hidden;
   if (patch.order === 0) delete combined.order;
   if (patch.color === '') delete combined.color;

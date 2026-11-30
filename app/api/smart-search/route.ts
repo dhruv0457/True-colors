@@ -1,9 +1,59 @@
+import crypto from 'crypto';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   sanitizeSmartSearchResponse,
   type SmartSearchCatalogItem,
+  type SmartSearchResponse,
 } from '@/lib/smart-search-types';
+import {
+  checkRateLimit,
+  getClientIdentifier,
+  verifySameOrigin,
+} from '@/lib/security';
+
+const MAX_BODY_BYTES = 32_768;
+const CACHE_TTL_MS = 5 * 60_000; // 5 minutes
+const MAX_CACHE_ENTRIES = 120;
+
+interface CachedSearchEntry {
+  expiresAt: number;
+  value: SmartSearchResponse;
+}
+
+const globalForSearchCache = globalThis as unknown as {
+  __tcSmartSearchCache?: Map<string, CachedSearchEntry>;
+};
+
+function getSearchCache(): Map<string, CachedSearchEntry> {
+  if (!globalForSearchCache.__tcSmartSearchCache) {
+    globalForSearchCache.__tcSmartSearchCache = new Map();
+  }
+  return globalForSearchCache.__tcSmartSearchCache;
+}
+
+function getCachedSearch(key: string): SmartSearchResponse | null {
+  const cache = getSearchCache();
+  const hit = cache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    cache.delete(key);
+    return null;
+  }
+  // Refresh LRU recency
+  cache.delete(key);
+  cache.set(key, hit);
+  return hit.value;
+}
+
+function setCachedSearch(key: string, value: SmartSearchResponse): void {
+  const cache = getSearchCache();
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey) cache.delete(oldestKey);
+  }
+  cache.set(key, { expiresAt: Date.now() + CACHE_TTL_MS, value });
+}
 
 function createGeminiClient(apiKey: string) {
   return new GoogleGenAI({
@@ -21,7 +71,7 @@ const VALID_STORES = new Set(['landing', 'stationery', 'printing', 'gifts']);
 const SMART_SEARCH_SYSTEM_INSTRUCTION = `You are the smart voice and semantic shopping search engine for True Colors (a stationery, custom printing studio, and curated gifts shop in Gwalior, India).
 
 Your job is to deeply understand what the shopper is really asking for — across:
-1. English, Hindi, Hinglish (Romanized Hindi like "mujhe 500 ke pages chahiye", "sasta mug dikhao", "gift box chahiye boss ke liye", "print studio kholo", "mera order track karo", "cart dikhao"), and mixed Indian English.
+1. Natural English, Hindi, Romanized Hindi (e.g. "mujhe 500 ke pages chahiye", "sasta mug dikhao", "gift box chahiye boss ke liye", "print studio kholo", "mera order track karo", "cart dikhao"), and mixed Indian English.
 2. Functional / descriptive / "I forgot the name" queries: e.g. "a thing that can compile all my pages into one stack just by pinching once" -> Stapler / Paper Fastener; "Kepler" in the context of pinching/binding pages -> Stapler; "something to keep pens tidy on my table" -> Desk Organizer; "something smooth to write with liquid ink" -> Fountain Pen; "cloth bag with my logo" -> Custom Canvas Tote; "cup with a friend's name" -> Custom Ceramic Mug.
 3. Budget and price intent: e.g. "₹500 ke pages", "under 500", "budget 1500", "sasta" (price-asc), "best rated" (rating).
    - Map budget <= 500 to priceBracket="under-500"
@@ -29,7 +79,7 @@ Your job is to deeply understand what the shopper is really asking for — acros
    - Map budget 1500..3000 to priceBracket="1500-3000"
    - Map budget > 3000 to priceBracket="above-3000"
    - Otherwise "all".
-4. Store navigation and actions in English or Hindi/Hinglish:
+4. Store navigation and actions:
    - "navigate" when user asks to open/visit Stationery, Print Studio, Gifts, or Home.
    - "open-cart", "open-tracker", "open-orders", "open-login", "clear-filters", "add-to-cart", "open-product".
    - Otherwise "search".
@@ -73,7 +123,7 @@ const RESPONSE_SCHEMA = {
     },
     suggestedKeyword: {
       type: Type.STRING,
-      description: 'Short English keyword summarizing the search term (e.g. "A4 Paper", "Mug", "Notebook").',
+      description: 'Short keyword summarizing the search term (e.g. "A4 Paper", "Mug", "Notebook").',
     },
     targetDepartment: {
       type: Type.STRING,
@@ -122,13 +172,37 @@ const RESPONSE_SCHEMA = {
 };
 
 export async function POST(req: NextRequest) {
+  // 1. Same-origin check & rate limiting
+  if (!verifySameOrigin(req)) {
+    return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 });
+  }
+
+  const contentType = req.headers.get('content-type')?.toLowerCase() ?? '';
+  if (!contentType.includes('application/json')) {
+    return NextResponse.json({ error: 'Expected application/json body.' }, { status: 415 });
+  }
+
+  const contentLength = Number(req.headers.get('content-length') ?? '0');
+  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: 'Search request is too large.' }, { status: 413 });
+  }
+
+  const ip = getClientIdentifier(req);
+  const limit = checkRateLimit(`smart-search:${ip}`, 30, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many smart searches right now. Please try again in a few seconds.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
+    );
+  }
+
   try {
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
       return NextResponse.json(
         {
           error:
-            'Smart search requires GEMINI_API_KEY in Settings > Secrets. Standard keyword search still works.',
+            'Smart search is currently unavailable. Standard keyword search still works.',
         },
         { status: 503 }
       );
@@ -185,6 +259,21 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Fast LRU response cache for instant repeated voice/text searches
+    const catalogHash = crypto
+      .createHash('sha256')
+      .update(catalog.map((c) => `${c.id}:${c.price}:${c.inStock ? 1 : 0}`).join('|'))
+      .digest('hex')
+      .slice(0, 16);
+    const cacheKey = `${currentStore}|${query.toLowerCase()}|${catalogHash}`;
+    const cached = getCachedSearch(cacheKey);
+    if (cached) {
+      return NextResponse.json(cached, {
+        status: 200,
+        headers: { 'X-Smart-Search-Cache': 'HIT' },
+      });
+    }
+
     const prompt = [
       `CURRENT PAGE: ${currentStore}`,
       `SHOPPER QUERY: ${JSON.stringify(query)}`,
@@ -206,19 +295,21 @@ export async function POST(req: NextRequest) {
     const rawText = (response.text ?? '').trim();
     if (!rawText) {
       return NextResponse.json(
-        { error: 'Smart search returned an empty response.' },
+        { error: 'Smart search returned an empty response. Please try again.' },
         { status: 502 }
       );
     }
 
     const parsed = JSON.parse(rawText) as Record<string, unknown>;
     const sanitized = sanitizeSmartSearchResponse(parsed, validIds, query);
-    return NextResponse.json(sanitized, { status: 200 });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Smart search request failed.';
+    setCachedSearch(cacheKey, sanitized);
+    return NextResponse.json(sanitized, {
+      status: 200,
+      headers: { 'X-Smart-Search-Cache': 'MISS' },
+    });
+  } catch {
     return NextResponse.json(
-      { error: `Smart search could not process your request: ${message}` },
+      { error: 'Smart search could not process your request right now. Standard keyword search still works.' },
       { status: 500 }
     );
   }

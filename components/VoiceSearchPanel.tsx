@@ -78,7 +78,7 @@ export function VoiceMicButton({
             ? 'Listening — tap to finish'
             : isAnalyzing
               ? 'Understanding what you meant...'
-              : 'Tap and speak in English or Hinglish'
+              : 'Tap and speak to search'
         }
         className={`relative ${dimClass} rounded-full border border-[#111827] flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
           isListening
@@ -160,7 +160,7 @@ export function SmartSearchInlineBanner({
         <div className="flex items-center gap-2 min-w-0">
           <span className="w-2 h-2 rounded-full bg-[#0F766E] animate-ping shrink-0" />
           <p className="font-bold truncate">
-            Listening — speak naturally in English or Hinglish (e.g. &ldquo;mujhe ₹500 ke pages chahiye&rdquo;)
+            Listening — speak naturally to search products, budgets, or store actions
           </p>
         </div>
       </div>

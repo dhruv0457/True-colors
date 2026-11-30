@@ -624,6 +624,11 @@ export interface OrderRecord {
   upiProofImage?: string;
   paymentVerifiedAt?: string;
   paymentNote?: string;
+  confirmedAt?: string;
+  deliveryPromiseNote?: string;
+  cancelled?: boolean;
+  cancelledAt?: string;
+  cancellationReason?: string;
   giftWrap: boolean;
   giftNote?: string;
   gstBreakdown?: {

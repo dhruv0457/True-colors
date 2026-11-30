@@ -7,11 +7,13 @@ import {
   EMPTY_VISUAL_EDITS_DOC,
   VISUAL_EDITS_STORAGE_KEY,
   buildTranslateTransform,
+  computeResizedGeometry,
   normalizeRoutePath,
   readStoredVisualEdits,
   snapOffset,
   type EditableTextAlign,
   type ElementPatch,
+  type ResizeDirection,
   type VisualSiteEditsDocument,
 } from '@/lib/visual-editor-model';
 import {
@@ -20,6 +22,7 @@ import {
   EDITING_ATTR,
   HIGHLIGHT_ATTR,
   ORIGINAL_TEXT_ATTR,
+  RESIZING_ATTR,
   applyPageEditsToDocument,
   applyTextPreservingChildren,
   collectEditableTextElements,
@@ -70,6 +73,7 @@ function buildSelectedSnapshot(
   isEditingInline: boolean
 ): SelectedElementSnapshot {
   const computed = window.getComputedStyle(el);
+  const rect = el.getBoundingClientRect();
   const parentDisplay = el.parentElement ? window.getComputedStyle(el.parentElement).display : '';
   const alignRaw = computed.textAlign;
   const computedTextAlign: EditableTextAlign =
@@ -93,6 +97,8 @@ function buildSelectedSnapshot(
     computedFontSize: Math.round(parseFloat(computed.fontSize) || 16),
     computedFontWeight: computed.fontWeight || '400',
     computedBorderRadius: Math.round(parseFloat(computed.borderRadius) || 0),
+    computedWidth: Math.round(rect.width),
+    computedHeight: Math.round(rect.height),
     computedTextAlign,
     hasFlexOrGridParent: parentDisplay.includes('flex') || parentDisplay.includes('grid'),
     isEditingInline,
@@ -116,6 +122,7 @@ export default function VisualEditsRuntime() {
   const [selectedIsTextEditable, setSelectedIsTextEditable] = useState<boolean>(false);
   const [isEditingInline, setIsEditingInline] = useState<boolean>(false);
   const [dragReadout, setDragReadout] = useState<{ dx: number; dy: number } | null>(null);
+  const [resizeReadout, setResizeReadout] = useState<{ width: number; height: number } | null>(null);
 
   const routeRef = useRef(route);
   const modeRef = useRef(mode);
@@ -131,6 +138,23 @@ export default function VisualEditsRuntime() {
     label: string;
   } | null>(null);
   const isApplyingRef = useRef(false);
+  const resizeStateRef = useRef<{
+    el: HTMLElement;
+    selector: string;
+    label: string;
+    originalText: string;
+    direction: ResizeDirection;
+    startX: number;
+    startY: number;
+    startWidth: number;
+    startHeight: number;
+    startDx: number;
+    startDy: number;
+    lastWidth?: number;
+    lastHeight?: number;
+    lastDx: number;
+    lastDy: number;
+  } | null>(null);
   const dragStateRef = useRef<{
     el: HTMLElement;
     selector: string;
@@ -381,7 +405,9 @@ export default function VisualEditsRuntime() {
     [beginInlineEdit, commitInlineEdit, postToStudio]
   );
 
-  // Detect studio iframe mode & hydrate initial stored edits
+  const [pageHydrated, setPageHydrated] = useState(false);
+
+  // Detect studio iframe mode, hydrate initial stored edits, and wait until page load settles
   useEffect(() => {
     if (route.startsWith('/shopkeeper')) return;
 
@@ -391,6 +417,20 @@ export default function VisualEditsRuntime() {
       setDocState(readStoredVisualEdits());
     });
 
+    let timerId: number | null = null;
+    const markHydrated = () => {
+      // Wait one macrotask after window load so all streamed Suspense boundaries finish hydrating
+      timerId = window.setTimeout(() => {
+        setPageHydrated(true);
+      }, 60);
+    };
+
+    if (document.readyState === 'complete') {
+      markHydrated();
+    } else {
+      window.addEventListener('load', markHydrated, { once: true });
+    }
+
     const handleStorage = (e: StorageEvent) => {
       if (e.key === VISUAL_EDITS_STORAGE_KEY) {
         setDocState(readStoredVisualEdits());
@@ -398,13 +438,16 @@ export default function VisualEditsRuntime() {
     };
     window.addEventListener('storage', handleStorage);
     return () => {
+      window.removeEventListener('load', markHydrated);
       window.removeEventListener('storage', handleStorage);
+      if (timerId !== null) window.clearTimeout(timerId);
     };
   }, [route]);
 
   // Apply edits whenever docState, route, or mode changes + observe client re-renders
   useEffect(() => {
     if (route.startsWith('/shopkeeper')) return;
+    if (!pageHydrated) return;
 
     let initRafId: number | null = requestAnimationFrame(() => {
       initRafId = null;
@@ -446,6 +489,7 @@ export default function VisualEditsRuntime() {
     highlightAllText,
     inStudio,
     mode,
+    pageHydrated,
     postToStudio,
     refreshSelectedOverlay,
     route,
@@ -517,6 +561,58 @@ export default function VisualEditsRuntime() {
     document.body.classList.add('tc-ve-edit-mode');
 
     const handlePointerMove = (e: PointerEvent) => {
+      const resize = resizeStateRef.current;
+      if (resize) {
+        e.preventDefault();
+        const geom = computeResizedGeometry({
+          direction: resize.direction,
+          startWidth: resize.startWidth,
+          startHeight: resize.startHeight,
+          startDx: resize.startDx,
+          startDy: resize.startDy,
+          deltaX: e.clientX - resize.startX,
+          deltaY: e.clientY - resize.startY,
+          snapGrid: 8,
+          snapEnabled: snapRef.current,
+        });
+
+        resize.lastWidth = geom.width;
+        resize.lastHeight = geom.height;
+        resize.lastDx = geom.dx;
+        resize.lastDy = geom.dy;
+
+        const computedDisplay = window.getComputedStyle(resize.el).display;
+        if (computedDisplay === 'inline') {
+          resize.el.style.display = 'inline-block';
+        }
+        resize.el.style.boxSizing = 'border-box';
+
+        if (geom.width !== undefined) {
+          resize.el.style.width = `${geom.width}px`;
+        }
+        if (geom.height !== undefined) {
+          resize.el.style.height = `${geom.height}px`;
+        }
+        if (geom.dx !== resize.startDx || geom.dy !== resize.startDy) {
+          resize.el.style.transform = buildTranslateTransform(geom.dx, geom.dy);
+          resize.el.style.position = resize.el.style.position || 'relative';
+          resize.el.style.zIndex = '5';
+        }
+
+        const rect = resize.el.getBoundingClientRect();
+        setSelectedRect({
+          top: rect.top,
+          left: rect.left,
+          width: rect.width,
+          height: rect.height,
+        });
+        setResizeReadout({
+          width: geom.width ?? Math.round(rect.width),
+          height: geom.height ?? Math.round(rect.height),
+        });
+        return;
+      }
+
       const drag = dragStateRef.current;
       if (drag) {
         const deltaX = e.clientX - drag.startX;
@@ -625,6 +721,33 @@ export default function VisualEditsRuntime() {
     };
 
     const handlePointerUp = () => {
+      const resize = resizeStateRef.current;
+      if (resize) {
+        resizeStateRef.current = null;
+        document.body.style.userSelect = '';
+        resize.el.removeAttribute(RESIZING_ATTR);
+        setResizeReadout(null);
+
+        const patch: Partial<ElementPatch> = {};
+        if (resize.lastWidth !== undefined) patch.width = resize.lastWidth;
+        if (resize.lastHeight !== undefined) patch.height = resize.lastHeight;
+        if (resize.lastDx !== resize.startDx) patch.dx = resize.lastDx;
+        if (resize.lastDy !== resize.startDy) patch.dy = resize.lastDy;
+
+        if (Object.keys(patch).length > 0) {
+          postToStudio({
+            type: 'tc-ve:patch',
+            route: routeRef.current,
+            selector: resize.selector,
+            patch,
+            label: resize.label,
+            originalText: resize.originalText,
+          });
+        }
+        selectElementNode(resize.el, { startInlineEdit: false });
+        return;
+      }
+
       const drag = dragStateRef.current;
       if (!drag) return;
       dragStateRef.current = null;
@@ -762,6 +885,49 @@ export default function VisualEditsRuntime() {
     setDragReadout({ dx: baseDx, dy: baseDy });
   };
 
+  const handleResizePointerDown = (
+    direction: ResizeDirection,
+    e: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const sel = selectedSelectorRef.current;
+    if (!sel) return;
+    const el = resolveElementBySelector(document, sel);
+    if (!el) return;
+
+    commitInlineEdit();
+    const existingPatch = docRef.current.pages[routeRef.current]?.[sel];
+    const rect = el.getBoundingClientRect();
+    const startDx = existingPatch?.dx ?? 0;
+    const startDy = existingPatch?.dy ?? 0;
+    const startWidth = Math.round(rect.width);
+    const startHeight = Math.round(rect.height);
+    const currentText = extractEditableText(el);
+    const originalText = el.getAttribute(ORIGINAL_TEXT_ATTR) ?? currentText;
+
+    resizeStateRef.current = {
+      el,
+      selector: sel,
+      label: getFriendlyElementLabel(el),
+      originalText,
+      direction,
+      startX: e.clientX,
+      startY: e.clientY,
+      startWidth,
+      startHeight,
+      startDx,
+      startDy,
+      lastDx: startDx,
+      lastDy: startDy,
+    };
+
+    el.setAttribute(RESIZING_ATTR, '1');
+    setHoverRect(null);
+    document.body.style.userSelect = 'none';
+    setResizeReadout({ width: startWidth, height: startHeight });
+  };
+
   const handleQuickEditText = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
@@ -787,6 +953,22 @@ export default function VisualEditsRuntime() {
     });
   };
 
+  const handleQuickResetSize = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const sel = selectedSelectorRef.current;
+    if (!sel) return;
+    const el = resolveElementBySelector(document, sel);
+    if (!el) return;
+    postToStudio({
+      type: 'tc-ve:patch',
+      route: routeRef.current,
+      selector: sel,
+      patch: { width: undefined, height: undefined },
+      label: getFriendlyElementLabel(el),
+    });
+  };
+
   // Render zero visible chrome on the public storefront or in Browse mode
   if (!inStudio || mode !== 'edit') {
     return null;
@@ -796,6 +978,7 @@ export default function VisualEditsRuntime() {
     ? docState.pages[route]?.[selectedSelector]
     : undefined;
   const hasOffset = Boolean((activePatch?.dx ?? 0) !== 0 || (activePatch?.dy ?? 0) !== 0);
+  const hasCustomSize = Boolean(activePatch?.width !== undefined || activePatch?.height !== undefined);
 
   return (
     <div
@@ -804,7 +987,7 @@ export default function VisualEditsRuntime() {
       aria-hidden="true"
     >
       {/* Hover Highlight Box */}
-      {hoverRect && !dragReadout && (
+      {hoverRect && !dragReadout && !resizeReadout && (
         <div
           style={{
             top: `${hoverRect.top - 2}px`,
@@ -820,7 +1003,7 @@ export default function VisualEditsRuntime() {
         </div>
       )}
 
-      {/* Selected Element Frame + Floating Drag/Type Handle Bar */}
+      {/* Selected Element Frame + Edge/Corner Resize Handles + Floating Action Bar */}
       {selectedRect && (
         <div
           style={{
@@ -835,17 +1018,101 @@ export default function VisualEditsRuntime() {
               : 'border-2 border-[#2563EB] shadow-[0_0_0_3px_rgba(37,99,235,0.2)]'
           }`}
         >
-          {/* Corner resize/selection dots */}
-          <span className="absolute -top-1.5 -left-1.5 w-2.5 h-2.5 bg-white border-2 border-[#2563EB] rounded-full" />
-          <span className="absolute -top-1.5 -right-1.5 w-2.5 h-2.5 bg-white border-2 border-[#2563EB] rounded-full" />
-          <span className="absolute -bottom-1.5 -left-1.5 w-2.5 h-2.5 bg-white border-2 border-[#2563EB] rounded-full" />
-          <span className="absolute -bottom-1.5 -right-1.5 w-2.5 h-2.5 bg-white border-2 border-[#2563EB] rounded-full" />
+          {/* Interactive Edge Resize Handles (Top, Bottom, Left, Right) */}
+          <button
+            type="button"
+            data-resize-handle="n"
+            aria-label="Resize top edge"
+            title="Drag top edge to resize height"
+            onPointerDown={(e) => handleResizePointerDown('n', e)}
+            className="absolute -top-2 left-3 right-3 h-3.5 flex items-center justify-center cursor-ns-resize pointer-events-auto group"
+          >
+            <span className="w-7 h-1.5 rounded-full bg-white border border-[#2563EB] group-hover:bg-[#D9F238] group-hover:border-[#111827] shadow-sm transition-colors" />
+          </button>
+
+          <button
+            type="button"
+            data-resize-handle="s"
+            aria-label="Resize bottom edge"
+            title="Drag bottom edge to resize height"
+            onPointerDown={(e) => handleResizePointerDown('s', e)}
+            className="absolute -bottom-2 left-3 right-3 h-3.5 flex items-center justify-center cursor-ns-resize pointer-events-auto group"
+          >
+            <span className="w-7 h-1.5 rounded-full bg-white border border-[#2563EB] group-hover:bg-[#D9F238] group-hover:border-[#111827] shadow-sm transition-colors" />
+          </button>
+
+          <button
+            type="button"
+            data-resize-handle="w"
+            aria-label="Resize left edge"
+            title="Drag left edge to resize width"
+            onPointerDown={(e) => handleResizePointerDown('w', e)}
+            className="absolute top-3 bottom-3 -left-2 w-3.5 flex items-center justify-center cursor-ew-resize pointer-events-auto group"
+          >
+            <span className="h-6 w-1.5 rounded-full bg-white border border-[#2563EB] group-hover:bg-[#D9F238] group-hover:border-[#111827] shadow-sm transition-colors" />
+          </button>
+
+          <button
+            type="button"
+            data-resize-handle="e"
+            aria-label="Resize right edge"
+            title="Drag right edge to resize width"
+            onPointerDown={(e) => handleResizePointerDown('e', e)}
+            className="absolute top-3 bottom-3 -right-2 w-3.5 flex items-center justify-center cursor-ew-resize pointer-events-auto group"
+          >
+            <span className="h-6 w-1.5 rounded-full bg-white border border-[#2563EB] group-hover:bg-[#D9F238] group-hover:border-[#111827] shadow-sm transition-colors" />
+          </button>
+
+          {/* Interactive Corner Resize Handles */}
+          <button
+            type="button"
+            data-resize-handle="nw"
+            aria-label="Resize top-left corner"
+            title="Drag corner to resize width and height"
+            onPointerDown={(e) => handleResizePointerDown('nw', e)}
+            className="absolute -top-2 -left-2 w-3.5 h-3.5 flex items-center justify-center cursor-nwse-resize pointer-events-auto group"
+          >
+            <span className="w-2.5 h-2.5 bg-white border-2 border-[#2563EB] group-hover:bg-[#D9F238] group-hover:border-[#111827] rounded-full shadow-sm" />
+          </button>
+
+          <button
+            type="button"
+            data-resize-handle="ne"
+            aria-label="Resize top-right corner"
+            title="Drag corner to resize width and height"
+            onPointerDown={(e) => handleResizePointerDown('ne', e)}
+            className="absolute -top-2 -right-2 w-3.5 h-3.5 flex items-center justify-center cursor-nesw-resize pointer-events-auto group"
+          >
+            <span className="w-2.5 h-2.5 bg-white border-2 border-[#2563EB] group-hover:bg-[#D9F238] group-hover:border-[#111827] rounded-full shadow-sm" />
+          </button>
+
+          <button
+            type="button"
+            data-resize-handle="sw"
+            aria-label="Resize bottom-left corner"
+            title="Drag corner to resize width and height"
+            onPointerDown={(e) => handleResizePointerDown('sw', e)}
+            className="absolute -bottom-2 -left-2 w-3.5 h-3.5 flex items-center justify-center cursor-nesw-resize pointer-events-auto group"
+          >
+            <span className="w-2.5 h-2.5 bg-white border-2 border-[#2563EB] group-hover:bg-[#D9F238] group-hover:border-[#111827] rounded-full shadow-sm" />
+          </button>
+
+          <button
+            type="button"
+            data-resize-handle="se"
+            aria-label="Resize bottom-right corner"
+            title="Drag corner to resize width and height"
+            onPointerDown={(e) => handleResizePointerDown('se', e)}
+            className="absolute -bottom-2 -right-2 w-3.5 h-3.5 flex items-center justify-center cursor-nwse-resize pointer-events-auto group"
+          >
+            <span className="w-2.5 h-2.5 bg-white border-2 border-[#2563EB] group-hover:bg-[#D9F238] group-hover:border-[#111827] rounded-full shadow-sm" />
+          </button>
 
           {/* Floating interactive action bar above (or below if near top edge) */}
           <div
             {...{ [DESIGNER_CHROME_ATTR]: 'true' }}
             style={{
-              top: selectedRect.top < 44 ? `${selectedRect.height + 10}px` : '-34px',
+              top: selectedRect.top < 46 ? `${selectedRect.height + 14}px` : '-38px',
             }}
             className="absolute left-0 flex items-center gap-1 bg-[#0F172A] text-[#F7F5EE] px-1.5 py-1 rounded-md shadow-lg border border-[#334155] pointer-events-auto whitespace-nowrap"
           >
@@ -887,6 +1154,18 @@ export default function VisualEditsRuntime() {
               </button>
             )}
 
+            {hasCustomSize && (
+              <button
+                type="button"
+                onClick={handleQuickResetSize}
+                title="Reset custom width and height back to auto"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] font-mono text-[#93C5FD] cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset Size</span>
+              </button>
+            )}
+
             <span className="px-1.5 text-[10px] font-mono text-[#CBD5E1] max-w-[180px] truncate">
               {selectedLabel}
             </span>
@@ -894,9 +1173,16 @@ export default function VisualEditsRuntime() {
 
           {/* Live drag X/Y coordinate readout */}
           {dragReadout && (
-            <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded bg-[#111827] text-[#D9F238] text-[11px] font-mono font-bold tabular-nums shadow-md border border-[#334155] whitespace-nowrap">
+            <div className="absolute -bottom-9 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded bg-[#111827] text-[#D9F238] text-[11px] font-mono font-bold tabular-nums shadow-md border border-[#334155] whitespace-nowrap">
               X: {dragReadout.dx >= 0 ? `+${dragReadout.dx}` : dragReadout.dx}px · Y:{' '}
               {dragReadout.dy >= 0 ? `+${dragReadout.dy}` : dragReadout.dy}px
+            </div>
+          )}
+
+          {/* Live resize W × H dimension readout */}
+          {resizeReadout && (
+            <div className="absolute -bottom-9 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded bg-[#111827] text-[#D9F238] text-[11px] font-mono font-bold tabular-nums shadow-md border border-[#334155] whitespace-nowrap">
+              W: {resizeReadout.width}px × H: {resizeReadout.height}px
             </div>
           )}
         </div>

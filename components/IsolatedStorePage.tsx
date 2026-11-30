@@ -1015,7 +1015,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
                 }}
                 placeholder={
                   voice.isListening
-                    ? 'Listening... speak in English or Hinglish'
+                    ? 'Listening... speak now'
                     : theme.searchPlaceholder
                 }
                 aria-label={`Search ${theme.shortName}`}
@@ -1152,7 +1152,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
             }}
             placeholder={
               voice.isListening
-                ? 'Listening... speak in English or Hinglish'
+                ? 'Listening... speak now'
                 : theme.searchPlaceholder
             }
             aria-label={`Search ${theme.shortName}`}
@@ -1571,7 +1571,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
                 </p>
                 <p className="mt-2 text-sm text-[#4B5563]">
                   {searchQuery
-                    ? 'Try Smart Search to understand Hinglish, budgets, or product descriptions — or reset your filters.'
+                    ? 'Try Smart Search to search by budget, use case, or description — or reset your filters.'
                     : 'Try clearing your search term or resetting price and category filters.'}
                 </p>
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
