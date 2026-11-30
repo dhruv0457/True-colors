@@ -419,10 +419,10 @@ export default function VisualEditsRuntime() {
 
     let timerId: number | null = null;
     const markHydrated = () => {
-      // Wait one macrotask after window load so all streamed Suspense boundaries finish hydrating
+      // Allow all streamed Next.js client boundaries to complete hydration before touching DOM attributes
       timerId = window.setTimeout(() => {
         setPageHydrated(true);
-      }, 60);
+      }, studioFlag ? 450 : 120);
     };
 
     if (document.readyState === 'complete') {
@@ -444,10 +444,18 @@ export default function VisualEditsRuntime() {
     };
   }, [route]);
 
-  // Apply edits whenever docState, route, or mode changes + observe client re-renders
+  // Apply edits whenever docState, route, or mode changes + observe client re-renders only when needed
   useEffect(() => {
     if (route.startsWith('/shopkeeper')) return;
     if (!pageHydrated) return;
+
+    const routePatches = docState.pages[route];
+    const hasPatchesForRoute = Boolean(routePatches && Object.keys(routePatches).length > 0);
+
+    // Performance fast-path: normal public storefront visitors with zero saved visual edits incur 0 DOM observer overhead
+    if (!inStudio && !hasPatchesForRoute) {
+      return;
+    }
 
     let initRafId: number | null = requestAnimationFrame(() => {
       initRafId = null;

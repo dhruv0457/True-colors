@@ -424,12 +424,21 @@ export default function AccountOrdersView({
                             )}
                           </span>
                         </div>
-                        <p className="text-sm font-bold text-[#172554]">
-                          {canonicalStatus}{' '}
+                        <p
+                          className={`text-sm font-bold ${
+                            order.cancelled ? 'text-[#B91C1C]' : 'text-[#172554]'
+                          }`}
+                        >
+                          {order.cancelled ? 'Cancelled' : canonicalStatus}{' '}
                           <span className="font-normal text-[#475569]">
                             — {order.statusLabel}
                           </span>
                         </p>
+                        {!order.cancelled && order.deliveryPromiseNote && (
+                          <p className="text-xs font-semibold text-[#0F766E]">
+                            Delivery update: {order.deliveryPromiseNote}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex sm:flex-col items-baseline sm:items-end justify-between gap-1 shrink-0">
@@ -437,20 +446,31 @@ export default function AccountOrdersView({
                           {formatINR(order.total)}
                         </span>
                         <span className="text-xs text-[#475569] tabular-nums">
-                          {itemCount} {itemCount === 1 ? 'item' : 'items'} · Est.{' '}
-                          {order.estimatedDelivery}
+                          {itemCount} {itemCount === 1 ? 'item' : 'items'} ·{' '}
+                          {order.cancelled ? 'Cancelled' : `Est. ${order.estimatedDelivery}`}
                         </span>
                       </div>
                     </div>
 
-                    {/* Visual Order Progression Timeline: Placed -> Processing -> Confirmed -> Shipped */}
+                    {/* Visual Order Progression Timeline or Cancellation Notice */}
                     <div className="px-5 py-5 bg-white border-b border-[#E2E8F0]">
-                      <OrderStatusTimeline
-                        statusStep={order.statusStep}
-                        storeKey={order.storeKey ?? storeKey}
-                        placedAt={order.placedAt}
-                        estimatedDelivery={order.estimatedDelivery}
-                      />
+                      {order.cancelled ? (
+                        <div className="p-3.5 rounded-xl bg-[#FEF2F2] border border-[#DC2626]/35 text-xs text-[#991B1B]">
+                          <p className="font-extrabold">
+                            This order was cancelled{order.cancelledAt ? ` on ${order.cancelledAt}` : ''}.
+                          </p>
+                          {order.cancellationReason && (
+                            <p className="mt-1 font-medium">Reason: {order.cancellationReason}</p>
+                          )}
+                        </div>
+                      ) : (
+                        <OrderStatusTimeline
+                          statusStep={order.statusStep}
+                          storeKey={order.storeKey ?? storeKey}
+                          placedAt={order.placedAt}
+                          estimatedDelivery={order.estimatedDelivery}
+                        />
+                      )}
                     </div>
 
                     {/* Items & Actions */}

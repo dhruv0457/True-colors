@@ -1,27 +1,50 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { Lock, ShieldCheck } from 'lucide-react';
-import ShopkeeperDesignStudio from './ShopkeeperDesignStudio';
+import { useCallback, useEffect, useState } from 'react';
+import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import { validatePasscodeInput } from '@/lib/shopkeeper-commerce';
+
+const ShopkeeperHub = dynamic(() => import('./ShopkeeperHub'), {
+  ssr: false,
+  loading: () => (
+    <div className="min-h-screen bg-[#F7F5EE] text-[#111827] flex items-center justify-center">
+      <div className="text-center space-y-2">
+        <div className="w-8 h-8 mx-auto rounded-full border-2 border-[#172554] border-t-transparent animate-spin" />
+        <p className="text-xs font-mono uppercase tracking-wider text-[#4B5563]">
+          Opening Shopkeeper Hub...
+        </p>
+      </div>
+    </div>
+  ),
+});
 
 export default function ShopkeeperPortal() {
-  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authenticated, setAuthenticated] = useState(false);
   const [csrfToken, setCsrfToken] = useState<string>('');
   const [authMode, setAuthMode] = useState<'loading' | 'setup' | 'claimed' | 'env'>('loading');
   const [passcodeInput, setPasscodeInput] = useState('');
   const [confirmPasscodeInput, setConfirmPasscodeInput] = useState('');
+  const [showPasscode, setShowPasscode] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
-  const fetchAuthStatus = async () => {
+  const fetchAuthStatus = useCallback(async () => {
     try {
-      const res = await fetch('/api/shopkeeper/auth', { cache: 'no-store' });
+      const res = await fetch('/api/shopkeeper/auth', {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
       const data = (await res.json()) as {
         mode?: 'setup' | 'claimed' | 'env';
+        authenticated?: boolean;
         csrfToken?: string;
       };
       setAuthMode(data.mode ?? 'setup');
+      if (typeof data.authenticated === 'boolean') {
+        setAuthenticated(data.authenticated);
+      }
       const token = data.csrfToken || res.headers.get('X-CSRF-Token') || '';
       if (token) setCsrfToken(token);
       return token;
@@ -29,18 +52,23 @@ export default function ShopkeeperPortal() {
       setAuthMode('setup');
       return '';
     }
-  };
+  }, []);
 
   useEffect(() => {
     let active = true;
-    fetch('/api/shopkeeper/auth', { cache: 'no-store' })
+    fetch('/api/shopkeeper/auth', {
+      cache: 'no-store',
+      credentials: 'same-origin',
+    })
       .then(async (res) => {
         const data = (await res.json()) as {
           mode?: 'setup' | 'claimed' | 'env';
+          authenticated?: boolean;
           csrfToken?: string;
         };
         if (!active) return;
         setAuthMode(data.mode ?? 'setup');
+        setAuthenticated(Boolean(data.authenticated));
         const token = data.csrfToken || res.headers.get('X-CSRF-Token') || '';
         if (token) setCsrfToken(token);
       })
@@ -57,6 +85,15 @@ export default function ShopkeeperPortal() {
     e.preventDefault();
     setAuthError('');
 
+    const check = validatePasscodeInput(
+      passcodeInput,
+      authMode === 'setup' ? 'setup' : 'login'
+    );
+    if (!check.valid) {
+      setAuthError(check.error || 'Please enter a valid passcode.');
+      return;
+    }
+
     if (authMode === 'setup' && passcodeInput !== confirmPasscodeInput) {
       setAuthError('Passcodes do not match. Please re-enter.');
       return;
@@ -72,6 +109,7 @@ export default function ShopkeeperPortal() {
       const sendRequest = async (tok: string) =>
         fetch('/api/shopkeeper/auth', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: {
             'Content-Type': 'application/json',
             'X-CSRF-Token': tok,
@@ -94,6 +132,7 @@ export default function ShopkeeperPortal() {
       const data = (await res.json()) as {
         authenticated?: boolean;
         token?: string;
+        csrfToken?: string;
         mode?: 'claimed' | 'env';
         error?: string;
       };
@@ -107,13 +146,14 @@ export default function ShopkeeperPortal() {
         return;
       }
 
-      if (!res.ok || !data.authenticated || !data.token) {
+      if (!res.ok || !data.authenticated) {
         setAuthError(data.error || 'Authentication failed.');
         return;
       }
 
-      setAuthToken(data.token);
+      setAuthenticated(true);
       if (data.mode) setAuthMode(data.mode);
+      if (data.csrfToken) setCsrfToken(data.csrfToken);
       setPasscodeInput('');
       setConfirmPasscodeInput('');
     } catch {
@@ -123,7 +163,41 @@ export default function ShopkeeperPortal() {
     }
   };
 
-  if (!authToken) {
+  const handleLock = useCallback(async () => {
+    try {
+      let tok = csrfToken;
+      if (!tok) tok = await fetchAuthStatus();
+      const res = await fetch('/api/shopkeeper/auth', {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: {
+          'X-CSRF-Token': tok,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      });
+      const data = (await res.json()) as { csrfToken?: string };
+      if (data.csrfToken) setCsrfToken(data.csrfToken);
+    } catch {
+      // Clear local authenticated state even if request fails
+    } finally {
+      setAuthenticated(false);
+    }
+  }, [csrfToken, fetchAuthStatus]);
+
+  if (authMode === 'loading') {
+    return (
+      <div className="min-h-screen bg-[#172554] text-[#F7F5EE] flex items-center justify-center p-4">
+        <div className="text-center space-y-2.5">
+          <div className="w-8 h-8 mx-auto rounded-full border-2 border-[#D9F238] border-t-transparent animate-spin" />
+          <p className="text-xs font-mono uppercase tracking-wider text-[#D9F238]">
+            Checking Shopkeeper Session...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authenticated) {
     return (
       <div className="min-h-screen bg-[#172554] text-[#F7F5EE] flex items-center justify-center p-4">
         <div className="w-full max-w-[440px] bg-[#F7F5EE] text-[#111827] border-2 border-[#111827] rounded-2xl shadow-[8px_8px_0px_#D9F238] overflow-hidden">
@@ -133,7 +207,7 @@ export default function ShopkeeperPortal() {
                 True Colors · Shopkeeper
               </p>
               <h1 className="font-display text-xl font-extrabold mt-0.5">
-                {authMode === 'setup' ? 'Set Shopkeeper Passcode' : 'Shopkeeper Sign In'}
+                {authMode === 'setup' ? 'Create Shopkeeper Passcode' : 'Shopkeeper Sign In'}
               </h1>
             </div>
             <span className="w-10 h-10 rounded-full bg-[#D9F238] text-[#111827] border-2 border-[#111827] flex items-center justify-center">
@@ -146,8 +220,8 @@ export default function ShopkeeperPortal() {
               <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0 mt-0.5" />
               <p className="leading-relaxed">
                 {authMode === 'setup'
-                  ? 'Set your private 8+ character owner passcode to browse your complete website and enter full-screen Design Mode.'
-                  : 'Sign in to preview your complete website and open the full-screen visual website designer.'}
+                  ? 'Set your private owner passcode once. You stay signed in for 8 hours across page switches and refreshes until you click Lock.'
+                  : 'Sign in once to manage orders, products, prices, reviews, and full-screen website design. Your session stays active across navigation.'}
               </p>
             </div>
 
@@ -156,18 +230,33 @@ export default function ShopkeeperPortal() {
                 htmlFor="sk-passcode"
                 className="block text-xs font-bold uppercase tracking-wider text-[#111827] mb-1.5"
               >
-                {authMode === 'setup' ? 'Create Owner Passcode (8+ chars)' : 'Owner Passcode'}
+                {authMode === 'setup' ? 'Create Owner Passcode' : 'Owner Passcode'}
               </label>
-              <input
-                id="sk-passcode"
-                type="password"
-                required
-                minLength={authMode === 'setup' ? 8 : 4}
-                value={passcodeInput}
-                onChange={(e) => setPasscodeInput(e.target.value)}
-                placeholder="Enter private passcode"
-                className="w-full px-4 py-2.5 text-sm bg-white border-2 border-[#111827] rounded-xl text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
-              />
+              <div className="relative">
+                <input
+                  id="sk-passcode"
+                  type={showPasscode ? 'text' : 'password'}
+                  required
+                  minLength={authMode === 'setup' ? 4 : 1}
+                  maxLength={128}
+                  autoComplete={authMode === 'setup' ? 'new-password' : 'current-password'}
+                  value={passcodeInput}
+                  onChange={(e) => setPasscodeInput(e.target.value)}
+                  placeholder="Enter any word, letters, hyphens, or symbols"
+                  className="w-full pl-4 pr-11 py-2.5 text-sm bg-white border-2 border-[#111827] rounded-xl text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPasscode((s) => !s)}
+                  aria-label={showPasscode ? 'Hide passcode' : 'Show passcode'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#4B5563] hover:text-[#111827] cursor-pointer"
+                >
+                  {showPasscode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <p className="mt-1 text-[11px] text-[#4B5563]">
+                Accepts uppercase &amp; lowercase letters, numbers, hyphens, spaces, and symbols (4–128 chars).
+              </p>
             </div>
 
             {authMode === 'setup' && (
@@ -180,12 +269,14 @@ export default function ShopkeeperPortal() {
                 </label>
                 <input
                   id="sk-confirm"
-                  type="password"
+                  type={showPasscode ? 'text' : 'password'}
                   required
-                  minLength={8}
+                  minLength={4}
+                  maxLength={128}
+                  autoComplete="new-password"
                   value={confirmPasscodeInput}
                   onChange={(e) => setConfirmPasscodeInput(e.target.value)}
-                  placeholder="Re-enter passcode"
+                  placeholder="Re-enter your passcode"
                   className="w-full px-4 py-2.5 text-sm bg-white border-2 border-[#111827] rounded-xl text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
                 />
               </div>
@@ -199,14 +290,14 @@ export default function ShopkeeperPortal() {
 
             <button
               type="submit"
-              disabled={authSubmitting || authMode === 'loading'}
+              disabled={authSubmitting}
               className="tactile-btn w-full py-3 px-5 rounded-full bg-[#172554] hover:bg-[#0F766E] text-[#F7F5EE] text-xs font-extrabold uppercase tracking-wider disabled:opacity-50 cursor-pointer"
             >
               {authSubmitting
                 ? 'Verifying...'
                 : authMode === 'setup'
-                  ? 'Save Passcode & Open Website'
-                  : 'Enter Shopkeeper View'}
+                  ? 'Save Passcode & Open Hub'
+                  : 'Open Shopkeeper Hub'}
             </button>
 
             <div className="pt-2 text-center">
@@ -223,5 +314,12 @@ export default function ShopkeeperPortal() {
     );
   }
 
-  return <ShopkeeperDesignStudio onLock={() => setAuthToken(null)} />;
+  return (
+    <ShopkeeperHub
+      authMode={authMode}
+      csrfToken={csrfToken}
+      onRefreshCsrf={fetchAuthStatus}
+      onLock={() => void handleLock()}
+    />
+  );
 }

@@ -1,20 +1,30 @@
-import {
-  IMAGE_PRESETS,
-  STORE_THEMES,
-  type Department,
-  type GiftSubType,
-  type ImagePresetKey,
-  type OrderPaymentStatus,
-  type OrderRecord,
-  type Product,
-  type ProductReview,
+import type { StaticImageData } from 'next/image';
+import type {
+  Department,
+  GiftSubType,
+  ImagePresetKey,
+  OrderPaymentStatus,
+  OrderRecord,
+  Product,
+  ProductReview,
 } from './catalog';
+
+export type OrderDashboardState =
+  | 'pending'
+  | 'processing'
+  | 'confirmed'
+  | 'delivered'
+  | 'cancelled';
+
+export type OrderFilterState = 'all' | OrderDashboardState;
 
 export interface ShopkeeperAnalytics {
   totalOrders: number;
   uniqueCustomersCount: number;
   pendingVerificationCount: number;
+  processingOrdersCount: number;
   confirmedOrdersCount: number;
+  deliveredOrdersCount: number;
   outForDeliveryCount: number;
   cancelledOrdersCount: number;
   grossRevenue: number;
@@ -22,6 +32,28 @@ export interface ShopkeeperAnalytics {
   outOfStockCount: number;
   totalReviewsCount: number;
   averageStoreRating: number;
+}
+
+/**
+ * Classifies an order into its canonical Shopkeeper Dashboard state.
+ */
+export function getOrderDashboardState(order: OrderRecord): OrderDashboardState {
+  if (order.cancelled) return 'cancelled';
+  if (order.statusStep >= 4) return 'delivered';
+  if (order.statusStep === 3) return 'confirmed';
+  if (order.statusStep === 2) return 'processing';
+  return 'pending';
+}
+
+/**
+ * Filters orders by dashboard state ('all' | 'pending' | 'processing' | 'confirmed' | 'delivered' | 'cancelled').
+ */
+export function filterOrdersByDashboardState(
+  orders: OrderRecord[],
+  filter: OrderFilterState
+): OrderRecord[] {
+  if (filter === 'all') return orders;
+  return orders.filter((ord) => getOrderDashboardState(ord) === filter);
 }
 
 export type ShopkeeperOrderAction =
@@ -86,7 +118,21 @@ const DEFAULT_STAGE_LABELS: Record<1 | 2 | 3 | 4, string> = {
 };
 
 const VALID_DEPARTMENTS = new Set<Department>(['stationery', 'printing', 'gifts']);
-const VALID_PRESETS = new Set<ImagePresetKey>(Object.keys(IMAGE_PRESETS) as ImagePresetKey[]);
+const VALID_PRESETS = new Set<ImagePresetKey>([
+  'notebooks',
+  'apparel',
+  'gifts',
+  'pen',
+  'mug',
+  'desk',
+  'cards',
+  'hero',
+]);
+const DEPARTMENT_LABELS: Record<Department, string> = {
+  stationery: 'Stationery Store',
+  printing: 'Print Studio',
+  gifts: 'Gifts Store',
+};
 
 function formatTimestamp(now: Date): string {
   return now.toLocaleString('en-IN', {
@@ -118,6 +164,7 @@ export function computeShopkeeperAnalytics(
 ): ShopkeeperAnalytics {
   const uniquePeople = new Set<string>();
   let pendingVerificationCount = 0;
+  let processingOrdersCount = 0;
   let confirmedOrdersCount = 0;
   let outForDeliveryCount = 0;
   let cancelledOrdersCount = 0;
@@ -133,18 +180,17 @@ export function computeShopkeeperAnalytics(
 
     grossRevenue += Number.isFinite(ord.total) ? Math.max(0, ord.total) : 0;
 
-    if (
-      ord.paymentStatus === 'pending_verification' ||
-      (ord.statusStep === 1 && !ord.confirmedAt)
-    ) {
+    const state = getOrderDashboardState(ord);
+    if (state === 'pending' || ord.paymentStatus === 'pending_verification') {
       pendingVerificationCount += 1;
     }
-
-    if (ord.confirmedAt || ord.statusStep >= 3) {
+    if (state === 'processing') {
+      processingOrdersCount += 1;
+    }
+    if (state === 'confirmed' || ord.confirmedAt) {
       confirmedOrdersCount += 1;
     }
-
-    if (ord.statusStep === 4) {
+    if (state === 'delivered') {
       outForDeliveryCount += 1;
     }
   }
@@ -177,7 +223,9 @@ export function computeShopkeeperAnalytics(
     totalOrders: orders.length,
     uniqueCustomersCount: uniquePeople.size,
     pendingVerificationCount,
+    processingOrdersCount,
     confirmedOrdersCount,
+    deliveredOrdersCount: outForDeliveryCount,
     outForDeliveryCount,
     cancelledOrdersCount,
     grossRevenue,
@@ -351,7 +399,8 @@ export function isSafeProductImageDataUrl(url: string | undefined): boolean {
  */
 export function buildSanitizedProduct(
   input: ProductDraftInput,
-  existingProduct?: Product
+  existingProduct?: Product,
+  resolvePresetImage?: (presetKey: ImagePresetKey) => StaticImageData | string
 ): Product {
   const department: Department = VALID_DEPARTMENTS.has(input.department)
     ? input.department
@@ -379,6 +428,14 @@ export function buildSanitizedProduct(
     ? input.customImageDataUrl!.trim()
     : undefined;
 
+  const resolvedImage: StaticImageData | string =
+    safeCustomImage ??
+    (existingProduct && !input.imagePresetKey
+      ? existingProduct.image
+      : resolvePresetImage
+        ? resolvePresetImage(presetKey)
+        : '');
+
   const slug = cleanName
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -402,7 +459,7 @@ export function buildSanitizedProduct(
   const shortDesc =
     input.shortDescription?.trim().slice(0, 180) ||
     existingProduct?.shortDescription ||
-    `Quality ${STORE_THEMES[department].shortName.toLowerCase()} from True Colors, Gwalior.`;
+    `Quality ${DEPARTMENT_LABELS[department].toLowerCase()} from True Colors, Gwalior.`;
 
   const fullDesc =
     input.description?.trim().slice(0, 1000) ||
@@ -414,7 +471,7 @@ export function buildSanitizedProduct(
       rating: 4.9,
       reviewCount: 0,
       specs: [
-        { label: 'Store', value: STORE_THEMES[department].shortName },
+        { label: 'Store', value: DEPARTMENT_LABELS[department] },
         { label: 'Fulfilled By', value: 'True Colors, Gwalior' },
       ],
       reviews: [],
@@ -423,7 +480,7 @@ export function buildSanitizedProduct(
     sku,
     name: cleanName,
     department,
-    departmentLabel: STORE_THEMES[department].shortName,
+    departmentLabel: DEPARTMENT_LABELS[department],
     subcategory:
       input.subcategory?.trim().slice(0, 60) ||
       existingProduct?.subcategory ||
@@ -438,7 +495,7 @@ export function buildSanitizedProduct(
         : undefined,
     price: safePrice,
     originalPrice: safeOriginalPrice,
-    image: safeCustomImage ?? (existingProduct && !input.imagePresetKey ? existingProduct.image : IMAGE_PRESETS[presetKey].src),
+    image: resolvedImage,
     imagePresetKey: presetKey,
     shortDescription: shortDesc,
     description: fullDesc,

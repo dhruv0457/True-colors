@@ -576,21 +576,40 @@ function OrderTrackerContent({
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-[#E2E8F0]">
                   <div>
                     <p className="font-mono text-xs text-[#4B5563]">
-                      Placed {activeOrder.placedAt} · Stage {activeOrder.statusStep} of 4
+                      Placed {activeOrder.placedAt}
+                      {activeOrder.cancelled
+                        ? ' · Order Cancelled'
+                        : ` · Stage ${activeOrder.statusStep} of 4`}
                     </p>
-                    <h3 className="font-display text-lg sm:text-xl font-extrabold text-[#111827] mt-1">
+                    <h3
+                      className={`font-display text-lg sm:text-xl font-extrabold mt-1 ${
+                        activeOrder.cancelled ? 'text-[#B91C1C]' : 'text-[#111827]'
+                      }`}
+                    >
                       {activeOrder.statusLabel}
                     </h3>
+                    {activeOrder.cancelled && activeOrder.cancellationReason && (
+                      <p className="mt-1.5 inline-block px-2.5 py-1 rounded-lg bg-[#FEE2E2] border border-[#DC2626]/40 text-xs font-semibold text-[#991B1B]">
+                        Reason: {activeOrder.cancellationReason}
+                      </p>
+                    )}
+                    {!activeOrder.cancelled && activeOrder.deliveryPromiseNote && (
+                      <p className="mt-1.5 text-xs font-semibold text-[#0F766E]">
+                        Shopkeeper note: {activeOrder.deliveryPromiseNote}
+                      </p>
+                    )}
                   </div>
                   <div className="text-left sm:text-right shrink-0">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#4B5563]">
-                      Estimated Delivery
+                      {activeOrder.cancelled ? 'Status' : 'Estimated Delivery'}
                     </p>
                     <p
                       className="text-sm font-extrabold mt-0.5"
-                      style={{ color: activeStoreTheme.accentHex }}
+                      style={{
+                        color: activeOrder.cancelled ? '#B91C1C' : activeStoreTheme.accentHex,
+                      }}
                     >
-                      {activeOrder.estimatedDelivery}
+                      {activeOrder.cancelled ? 'Cancelled' : activeOrder.estimatedDelivery}
                     </p>
                   </div>
                 </div>

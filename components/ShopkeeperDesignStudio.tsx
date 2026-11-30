@@ -88,11 +88,17 @@ type ViewportPreset = 'desktop' | 'tablet' | 'mobile';
 
 interface ShopkeeperDesignStudioProps {
   onLock: () => void;
+  initialFullscreen?: boolean;
+  onExitDesign?: () => void;
 }
 
-export default function ShopkeeperDesignStudio({ onLock }: ShopkeeperDesignStudioProps) {
-  const [isDesignFullscreen, setIsDesignFullscreen] = useState(false);
-  const [mode, setMode] = useState<DesignerMode>('browse');
+export default function ShopkeeperDesignStudio({
+  onLock,
+  initialFullscreen = false,
+  onExitDesign,
+}: ShopkeeperDesignStudioProps) {
+  const [isDesignFullscreen, setIsDesignFullscreen] = useState(initialFullscreen);
+  const [mode, setMode] = useState<DesignerMode>(initialFullscreen ? 'edit' : 'browse');
   const [highlightAllText, setHighlightAllText] = useState(true);
   const [snapToGrid, setSnapToGrid] = useState(false);
   const [viewport, setViewport] = useState<ViewportPreset>('desktop');
@@ -287,6 +293,10 @@ export default function ShopkeeperDesignStudio({ onLock }: ShopkeeperDesignStudi
       void document.exitFullscreen().catch(() => {
         // Ignore
       });
+    }
+
+    if (onExitDesign) {
+      onExitDesign();
     }
   };
 
