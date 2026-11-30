@@ -58,6 +58,7 @@ import type {
   SelectedElementSnapshot,
   StudioToRuntimeMessage,
 } from '@/lib/visual-editor-bridge';
+import { publishSharedStoreState } from '@/lib/realtime-client';
 
 const STORE_ROUTES = [
   { route: '/', label: 'Home' },
@@ -89,12 +90,16 @@ type ViewportPreset = 'desktop' | 'tablet' | 'mobile';
 interface ShopkeeperDesignStudioProps {
   onLock: () => void;
   initialFullscreen?: boolean;
+  csrfToken?: string;
+  onRefreshCsrf?: () => Promise<string>;
   onExitDesign?: () => void;
 }
 
 export default function ShopkeeperDesignStudio({
   onLock,
   initialFullscreen = false,
+  csrfToken = '',
+  onRefreshCsrf,
   onExitDesign,
 }: ShopkeeperDesignStudioProps) {
   const [isDesignFullscreen, setIsDesignFullscreen] = useState(initialFullscreen);
@@ -334,7 +339,8 @@ export default function ShopkeeperDesignStudio({
 
   const handlePublish = () => {
     saveStoredVisualEdits(doc);
-    flashNotice('Design saved live to your website');
+    void publishSharedStoreState({ visualEdits: doc }, csrfToken, onRefreshCsrf);
+    flashNotice('Design saved live to your website for all visitors');
   };
 
   const handleUndo = () => {

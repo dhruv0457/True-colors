@@ -236,6 +236,10 @@ export default function ShopkeeperPortal() {
                 <input
                   id="sk-passcode"
                   type={showPasscode ? 'text' : 'password'}
+                  inputMode="text"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   required
                   minLength={authMode === 'setup' ? 4 : 1}
                   maxLength={128}
@@ -270,6 +274,10 @@ export default function ShopkeeperPortal() {
                 <input
                   id="sk-confirm"
                   type={showPasscode ? 'text' : 'password'}
+                  inputMode="text"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   required
                   minLength={4}
                   maxLength={128}

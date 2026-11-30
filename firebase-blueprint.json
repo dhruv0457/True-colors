@@ -1,0 +1,315 @@
+{
+  "entities": {
+    "Order": {
+      "title": "Order",
+      "description": "Customer order placed across True Colors Stationery, Print Studio, or Gifts stores.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "storeKey": {
+          "type": "string",
+          "enum": ["stationery", "printing", "gifts"]
+        },
+        "placedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "estimatedDelivery": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "deliveryPromiseNote": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "statusStep": {
+          "type": "number"
+        },
+        "statusLabel": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["upi", "cod"]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["pending_verification", "verified", "rejected", "cod_due"]
+        },
+        "upiUtr": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "paymentVerifiedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "paymentNote": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "confirmedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "cancelled": {
+          "type": "boolean"
+        },
+        "cancelledAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "cancellationReason": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "giftWrap": {
+          "type": "boolean"
+        },
+        "giftNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "discount": {
+          "type": "number"
+        },
+        "shipping": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24
+        },
+        "customerAddress": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 280
+        },
+        "customerCity": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "customerPinCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list of ordered line items (1 to 50 items)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderId",
+        "customerUid",
+        "storeKey",
+        "placedAt",
+        "estimatedDelivery",
+        "statusStep",
+        "statusLabel",
+        "paymentMethod",
+        "paymentStatus",
+        "cancelled",
+        "giftWrap",
+        "subtotal",
+        "discount",
+        "shipping",
+        "total",
+        "customerName",
+        "customerPhone",
+        "customerAddress",
+        "customerCity",
+        "customerPinCode",
+        "items",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublicProduct": {
+      "title": "PublicProduct",
+      "description": "Public storefront product catalog item managed by the shopkeeper.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sku": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "department": {
+          "type": "string",
+          "enum": ["stationery", "printing", "gifts"]
+        },
+        "subcategory": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "price": {
+          "type": "number"
+        },
+        "originalPrice": {
+          "type": "number"
+        },
+        "stockCount": {
+          "type": "number"
+        },
+        "inStock": {
+          "type": "boolean"
+        },
+        "dispatchTime": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "shortDescription": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "imagePresetKey": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "rating": {
+          "type": "number"
+        },
+        "reviewCount": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "sku",
+        "name",
+        "department",
+        "price",
+        "stockCount",
+        "inStock",
+        "updatedAt"
+      ]
+    },
+    "StoreConfig": {
+      "title": "StoreConfig",
+      "description": "Public storefront availability, shipping threshold, and delivery timing configuration.",
+      "type": "object",
+      "properties": {
+        "shopOpen": {
+          "type": "boolean"
+        },
+        "pauseCheckoutWhenClosed": {
+          "type": "boolean"
+        },
+        "closedNotice": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "freeShippingAbove": {
+          "type": "number"
+        },
+        "defaultDeliveryLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "shopOpen",
+        "pauseCheckoutWhenClosed",
+        "freeShippingAbove",
+        "defaultDeliveryLabel",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Verified shopkeeper administrator membership document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Real-time cross-browser customer orders isolated to their creator and shopkeeper admin."
+    },
+    "/publicProducts/{productId}": {
+      "schema": { "$ref": "#/entities/PublicProduct" },
+      "description": "Public storefront catalog products readable by shoppers and managed by shopkeeper admin."
+    },
+    "/publicStoreConfig/{configId}": {
+      "schema": { "$ref": "#/entities/StoreConfig" },
+      "description": "Public storefront availability and shipping settings readable by shoppers and managed by shopkeeper admin."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Protected administrator lookup collection."
+    }
+  }
+}

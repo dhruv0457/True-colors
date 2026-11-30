@@ -98,7 +98,7 @@ function ProductCard({
 
   return (
     <article
-      className={`group flex flex-col bg-white rounded-2xl overflow-hidden ${
+      className={`tc-card-perf group flex flex-col bg-white rounded-2xl overflow-hidden ${
         available
           ? 'tactile-card'
           : 'border-2 border-[#111827]/50 shadow-[3px_3px_0px_#111827]/35 opacity-85'

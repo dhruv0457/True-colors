@@ -1,0 +1,345 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------- GLOBAL HARDENED PRIMITIVES ----------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Zero-lookup admin check (safe inside allow list queries without O(n) reads)
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'developerdhruv0457@gmail.com';
+    }
+
+    // Full admin check for single-document reads and mutations
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    // ---------------- VALIDATION BLUEPRINTS ----------------
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderId',
+          'customerUid',
+          'storeKey',
+          'placedAt',
+          'estimatedDelivery',
+          'statusStep',
+          'statusLabel',
+          'paymentMethod',
+          'paymentStatus',
+          'cancelled',
+          'giftWrap',
+          'subtotal',
+          'discount',
+          'shipping',
+          'total',
+          'customerName',
+          'customerPhone',
+          'customerAddress',
+          'customerCity',
+          'customerPinCode',
+          'items',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId',
+          'customerUid',
+          'storeKey',
+          'placedAt',
+          'estimatedDelivery',
+          'deliveryPromiseNote',
+          'statusStep',
+          'statusLabel',
+          'paymentMethod',
+          'paymentStatus',
+          'upiUtr',
+          'paymentVerifiedAt',
+          'paymentNote',
+          'confirmedAt',
+          'cancelled',
+          'cancelledAt',
+          'cancellationReason',
+          'giftWrap',
+          'giftNote',
+          'subtotal',
+          'discount',
+          'shipping',
+          'total',
+          'customerName',
+          'customerPhone',
+          'customerAddress',
+          'customerCity',
+          'customerPinCode',
+          'items',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.orderId)
+        && data.orderId.size() >= 4
+        && data.orderId.size() <= 64
+        && isValidId(data.customerUid)
+        && data.storeKey in ['stationery', 'printing', 'gifts']
+        && data.placedAt is string && data.placedAt.size() >= 1 && data.placedAt.size() <= 64
+        && data.estimatedDelivery is string && data.estimatedDelivery.size() >= 1 && data.estimatedDelivery.size() <= 80
+        && isOptionalString(data, 'deliveryPromiseNote', 180)
+        && data.statusStep is int && data.statusStep >= 1 && data.statusStep <= 4
+        && data.statusLabel is string && data.statusLabel.size() >= 1 && data.statusLabel.size() <= 180
+        && data.paymentMethod in ['upi', 'cod']
+        && data.paymentStatus in ['pending_verification', 'verified', 'rejected', 'cod_due']
+        && isOptionalString(data, 'upiUtr', 32)
+        && isOptionalString(data, 'paymentVerifiedAt', 64)
+        && isOptionalString(data, 'paymentNote', 180)
+        && isOptionalString(data, 'confirmedAt', 64)
+        && data.cancelled is bool
+        && isOptionalString(data, 'cancelledAt', 64)
+        && isOptionalString(data, 'cancellationReason', 180)
+        && data.giftWrap is bool
+        && isOptionalString(data, 'giftNote', 240)
+        && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 5000000
+        && data.discount is number && data.discount >= 0 && data.discount <= 5000000
+        && data.shipping is number && data.shipping >= 0 && data.shipping <= 50000
+        && data.total is number && data.total >= 0 && data.total <= 5000000
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 24
+        && data.customerAddress is string && data.customerAddress.size() >= 3 && data.customerAddress.size() <= 280
+        && data.customerCity is string && data.customerCity.size() >= 2 && data.customerCity.size() <= 80
+        && data.customerPinCode is string && data.customerPinCode.size() >= 4 && data.customerPinCode.size() <= 12
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProduct(data) {
+      return data.keys().hasAll([
+          'id',
+          'sku',
+          'name',
+          'department',
+          'price',
+          'stockCount',
+          'inStock',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'sku',
+          'name',
+          'department',
+          'subcategory',
+          'price',
+          'originalPrice',
+          'stockCount',
+          'inStock',
+          'dispatchTime',
+          'shortDescription',
+          'description',
+          'imagePresetKey',
+          'rating',
+          'reviewCount',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 32
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.department in ['stationery', 'printing', 'gifts']
+        && isOptionalString(data, 'subcategory', 80)
+        && data.price is number && data.price >= 1 && data.price <= 500000
+        && isOptionalNumber(data, 'originalPrice', 1, 900000)
+        && data.stockCount is number && data.stockCount >= 0 && data.stockCount <= 100000
+        && data.inStock is bool
+        && isOptionalString(data, 'dispatchTime', 80)
+        && isOptionalString(data, 'shortDescription', 240)
+        && isOptionalString(data, 'description', 1200)
+        && isOptionalString(data, 'imagePresetKey', 32)
+        && isOptionalNumber(data, 'rating', 0, 5)
+        && isOptionalNumber(data, 'reviewCount', 0, 100000)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStoreConfig(data) {
+      return data.keys().hasAll([
+          'shopOpen',
+          'pauseCheckoutWhenClosed',
+          'freeShippingAbove',
+          'defaultDeliveryLabel',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopOpen',
+          'pauseCheckoutWhenClosed',
+          'closedNotice',
+          'freeShippingAbove',
+          'defaultDeliveryLabel',
+          'updatedAt'
+        ])
+        && data.shopOpen is bool
+        && data.pauseCheckoutWhenClosed is bool
+        && isOptionalString(data, 'closedNotice', 240)
+        && data.freeShippingAbove is number && data.freeShippingAbove >= 0 && data.freeShippingAbove <= 100000
+        && data.defaultDeliveryLabel is string && data.defaultDeliveryLabel.size() >= 1 && data.defaultDeliveryLabel.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------- COLLECTION RULES ----------------
+
+    // Orders (PII-isolated: only owning customer or verified shopkeeper admin)
+    match /orders/{orderId} {
+      allow get: if isSignedIn()
+        && isValidId(orderId)
+        && (existing().customerUid == request.auth.uid || isAdmin());
+
+      allow list: if isBootstrappedAdmin() || (isSignedIn() && existing().customerUid == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().orderId == orderId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().customerUid == request.auth.uid
+            && incoming().statusStep == 1
+            && incoming().cancelled == false
+            && incoming().paymentStatus in ['pending_verification', 'cod_due']
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().orderId == existing().orderId
+        && incoming().customerUid == existing().customerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() && (
+            // Action: Shopkeeper Order Fulfillment / Confirmation / ETA / Payment Verification / Cancel / Restore
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'statusStep',
+              'statusLabel',
+              'estimatedDelivery',
+              'deliveryPromiseNote',
+              'paymentStatus',
+              'paymentVerifiedAt',
+              'paymentNote',
+              'confirmedAt',
+              'cancelled',
+              'cancelledAt',
+              'cancellationReason',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // Public Storefront Products (zero PII; publicly readable for high-scale catalog sync)
+    match /publicProducts/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if resource.data.department in ['stationery', 'printing', 'gifts'];
+
+      allow create: if isVerifiedUser()
+        && isValidId(productId)
+        && isValidPublicProduct(incoming())
+        && incoming().id == productId
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(productId)
+        && isValidPublicProduct(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'sku',
+          'name',
+          'department',
+          'subcategory',
+          'price',
+          'originalPrice',
+          'stockCount',
+          'inStock',
+          'dispatchTime',
+          'shortDescription',
+          'description',
+          'imagePresetKey',
+          'rating',
+          'reviewCount',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // Public Storefront Settings (zero PII; publicly readable)
+    match /publicStoreConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if resource.data.shopOpen is bool;
+
+      allow create: if isVerifiedUser()
+        && isValidId(configId)
+        && isValidStoreConfig(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(configId)
+        && isValidStoreConfig(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'shopOpen',
+          'pauseCheckoutWhenClosed',
+          'closedNotice',
+          'freeShippingAbove',
+          'defaultDeliveryLabel',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    // Protected Admins Collection (no client self-elevation)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isBootstrappedAdmin());
+      allow list, create, update, delete: if false;
+    }
+  }
+}

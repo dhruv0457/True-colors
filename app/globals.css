@@ -66,6 +66,11 @@
   box-shadow: 2px 2px 0px #111827;
 }
 
+.tc-card-perf {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 420px;
+}
+
 .tactile-btn {
   border: 2px solid #111827;
   box-shadow: 3px 3px 0px #111827;

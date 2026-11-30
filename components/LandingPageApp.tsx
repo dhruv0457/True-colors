@@ -62,6 +62,7 @@ import {
   IMAGE_PRESETS,
   PRODUCTS,
   STORE_THEMES,
+  deserializeProducts,
   formatINR,
   getApprovedReviews,
   isProductAvailable,
@@ -72,6 +73,7 @@ import {
   type StoreLegalConfig,
   type StorefrontDesignConfig,
 } from '@/lib/catalog';
+import { fetchSharedStoreState } from '@/lib/realtime-client';
 import {
   DEFAULT_CUSTOMER_PROFILE,
   SHARED_STORAGE_KEYS,
@@ -318,11 +320,24 @@ export default function LandingPageApp() {
 
       setProfile(loadedProfile);
       setAllStoreOrders(loadedOrders);
+
+      const shared = await fetchSharedStoreState();
+      if (!active || !shared) return;
+      if (Array.isArray(shared.catalog) && shared.catalog.length > 0) {
+        setCatalog(deserializeProducts(shared.catalog));
+      }
+      if (shared.design) {
+        setDesign((prev) => ({
+          ...prev,
+          ...shared.design,
+          upi: { ...prev.upi, ...(shared.design?.upi ?? {}) },
+        }));
+      }
     };
 
     const cancelIdle = scheduleIdleTask(() => {
       void hydrateEncrypted();
-    }, 600);
+    }, 220);
 
     const watchedOrderKeys = new Set([
       getStoreOrdersKey('stationery'),

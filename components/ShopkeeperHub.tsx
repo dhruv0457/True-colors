@@ -2,12 +2,14 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
+  Bell,
   Check,
   CheckCircle2,
   Clock,
+  Cloud,
   Download,
   Edit3,
   Eye,
@@ -31,15 +33,20 @@ import {
   Trash2,
   Truck,
   Users,
+  Volume2,
+  VolumeX,
   X,
   XCircle,
 } from 'lucide-react';
+import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   IMAGE_PRESETS,
   PRODUCTS,
   SAMPLE_TRACKER_ORDERS,
   STORE_THEMES,
+  deserializeProducts,
   formatINR,
+  serializeProducts,
   type Department,
   type GiftSubType,
   type ImagePresetKey,
@@ -69,6 +76,28 @@ import {
   type OrderFilterState,
   type ShopkeeperOrderAction,
 } from '@/lib/shopkeeper-commerce';
+import {
+  mergeOrdersIdempotently,
+  upsertOrderInList,
+} from '@/lib/order-validation';
+import {
+  fetchSharedStoreState,
+  fetchShopkeeperOrders,
+  openShopkeeperOrderStream,
+  patchShopkeeperOrder,
+  playSubtleOrderChime,
+  publishSharedStoreState,
+  submitOrderToServer,
+} from '@/lib/realtime-client';
+import { auth } from '@/lib/firebase';
+import {
+  isVerifiedShopkeeperFirebaseUser,
+  signInWithGooglePopup,
+  signOutFirebaseUser,
+  subscribeShopkeeperOrdersFirestore,
+  syncOrderUpdateToFirestore,
+  syncStoreConfigToFirestore,
+} from '@/lib/firestore-sync';
 import { escapeCsvCell } from '@/lib/security';
 import SafeProductImage from './SafeProductImage';
 
@@ -211,6 +240,20 @@ export default function ShopkeeperHub({
     readStoredDesign()
   );
 
+  // Real-time stream, live alerts, cloud sync, and order pagination
+  const [streamState, setStreamState] = useState<'connecting' | 'live' | 'reconnecting'>('connecting');
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const soundEnabledRef = useRef(true);
+  const [recentlyArrivedIds, setRecentlyArrivedIds] = useState<string[]>([]);
+  const [liveArrivalBanner, setLiveArrivalBanner] = useState<OrderRecord | null>(null);
+  const [visibleOrderLimit, setVisibleOrderLimit] = useState(25);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [cloudConnecting, setCloudConnecting] = useState(false);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
   // Toast feedback
   const [toast, setToast] = useState<string | null>(null);
   const showToast = useCallback((msg: string) => {
@@ -219,35 +262,141 @@ export default function ShopkeeperHub({
 
   useEffect(() => {
     if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), 2800);
+    const id = window.setTimeout(() => setToast(null), 3200);
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  // Load persisted catalog, orders, and design config on mount + cross-tab sync
+  // Track Firebase Google Auth state for optional multi-region Cloud Firestore sync
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+    });
+    return () => unsub();
+  }, []);
+
+  const isCloudSynced = isVerifiedShopkeeperFirebaseUser(firebaseUser);
+
+  const handleToggleCloudSync = async () => {
+    if (isCloudSynced) {
+      await signOutFirebaseUser();
+      showToast('Disconnected Google Cloud Sync. Live server stream remains active.');
+      return;
+    }
+    setCloudConnecting(true);
+    try {
+      const user = await signInWithGooglePopup();
+      if (isVerifiedShopkeeperFirebaseUser(user)) {
+        showToast('Cloud Firestore real-time sync connected!');
+      } else {
+        showToast('Signed in, using live server sync. Use the store owner Google account for Firestore sync.');
+      }
+    } catch {
+      showToast('Google sign-in cancelled. Live server sync remains active.');
+    } finally {
+      setCloudConnecting(false);
+    }
+  };
+
+  // Load persisted catalog, orders, and design config from both server & local cache
   const refreshAllData = useCallback(async () => {
-    const loadedOrders = await readAllStoresOrdersAsync();
-    setProducts(readStoredCatalog());
-    setDesignConfig(readStoredDesign());
-    setOrders(loadedOrders);
+    const [serverOrders, localOrders, sharedStore] = await Promise.all([
+      fetchShopkeeperOrders(),
+      readAllStoresOrdersAsync(),
+      fetchSharedStoreState(true),
+    ]);
+    const mergedOrders = mergeOrdersIdempotently(
+      localOrders,
+      serverOrders ?? [],
+      true
+    );
+    setOrders(mergedOrders);
+    if (sharedStore?.catalog && sharedStore.catalog.length > 0) {
+      const hydrated = deserializeProducts(sharedStore.catalog);
+      setProducts(hydrated);
+      saveStoredCatalog(hydrated);
+    } else {
+      setProducts(readStoredCatalog());
+    }
+    if (sharedStore?.design) {
+      setDesignConfig((prev) => ({
+        ...prev,
+        ...sharedStore.design,
+        upi: { ...prev.upi, ...(sharedStore.design?.upi ?? {}) },
+      }));
+    } else {
+      setDesignConfig(readStoredDesign());
+    }
     setOrdersLoading(false);
   }, []);
 
+  // Primary real-time SSE stream: orders placed in ANY browser pop up immediately with ZERO reload
   useEffect(() => {
     let active = true;
-    void readAllStoresOrdersAsync().then((loadedOrders) => {
-      if (!active) return;
-      setOrders(loadedOrders);
-      setOrdersLoading(false);
+
+    Promise.resolve().then(() => {
+      if (active) {
+        void refreshAllData();
+      }
     });
+
+    const closeStream = openShopkeeperOrderStream({
+      onConnectionChange: (st) => {
+        if (active) setStreamState(st);
+      },
+      onInit: (serverOrders) => {
+        if (!active) return;
+        setOrders((prev) => mergeOrdersIdempotently(prev, serverOrders, true));
+        setOrdersLoading(false);
+      },
+      onOrderCreated: (incomingOrder) => {
+        if (!active) return;
+        setOrders((prev) => {
+          const { orders: next, isNew } = upsertOrderInList(prev, incomingOrder);
+          if (isNew) {
+            setLiveArrivalBanner(incomingOrder);
+            setRecentlyArrivedIds((ids) =>
+              ids.includes(incomingOrder.orderId) ? ids : [incomingOrder.orderId, ...ids].slice(0, 20)
+            );
+            if (soundEnabledRef.current) {
+              playSubtleOrderChime();
+            }
+            window.setTimeout(() => {
+              setRecentlyArrivedIds((ids) => ids.filter((id) => id !== incomingOrder.orderId));
+            }, 25_000);
+          }
+          return next;
+        });
+        // Mirror guest browser order into Cloud Firestore if owner Google Cloud Sync is connected
+        if (isVerifiedShopkeeperFirebaseUser(auth.currentUser)) {
+          void syncOrderUpdateToFirestore(incomingOrder).catch(() => {});
+        }
+      },
+      onOrderUpdated: (updatedOrder) => {
+        if (!active) return;
+        setOrders((prev) => upsertOrderInList(prev, updatedOrder).orders);
+      },
+    });
+
     const onStorage = () => {
       void refreshAllData();
     };
     window.addEventListener('storage', onStorage);
     return () => {
       active = false;
+      closeStream();
       window.removeEventListener('storage', onStorage);
     };
   }, [refreshAllData]);
+
+  // Secondary multi-region Cloud Firestore real-time listener when owner Google Cloud Sync is active
+  useEffect(() => {
+    if (!isCloudSynced) return;
+    const unsub = subscribeShopkeeperOrdersFirestore((cloudOrders) => {
+      setOrders((prev) => mergeOrdersIdempotently(prev, cloudOrders, true));
+      setOrdersLoading(false);
+    });
+    return () => unsub();
+  }, [isCloudSynced]);
 
   // ---------------- ORDERS STATE ----------------
   const [orderFilter, setOrderFilter] = useState<OrderFilterState>('all');
@@ -328,36 +477,55 @@ export default function ShopkeeperHub({
     });
   }, [orders, orderFilter, orderStoreFilter, orderSearch]);
 
-  // Apply an action to an order and persist encrypted across store buckets
+  // Apply an action to an order optimistically, persist on server (broadcasting live via SSE), local cache & Firestore
   const handleOrderAction = async (
     order: OrderRecord,
     action: ShopkeeperOrderAction,
     successMsg: string
   ) => {
-    const updated = await updateOrderRecordAcrossStoresAsync(
+    const optimisticNext = applyOrderShopkeeperAction(order, action);
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.orderId === order.orderId ? { ...optimisticNext, storeKey: o.storeKey ?? order.storeKey } : o
+      )
+    );
+
+    const serverRes = await patchShopkeeperOrder(
+      order.orderId,
+      action,
+      csrfToken,
+      onRefreshCsrf
+    );
+    const authoritative = serverRes.ok && serverRes.order ? serverRes.order : optimisticNext;
+
+    if (serverRes.ok && serverRes.order) {
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.orderId === order.orderId ? { ...authoritative, storeKey: o.storeKey ?? authoritative.storeKey } : o
+        )
+      );
+    }
+
+    // Keep local browser store mirror updated cleanly too
+    const updatedLocal = await updateOrderRecordAcrossStoresAsync(
       order.orderId,
       order.storeKey,
-      (prev) => applyOrderShopkeeperAction(prev, action)
+      () => authoritative
     );
-    if (updated) {
-      setOrders((prev) =>
-        prev.map((o) => (o.orderId === order.orderId ? { ...updated, storeKey: o.storeKey } : o))
-      );
-      showToast(successMsg);
-    } else {
-      // Fallback if order was newly seeded in state
-      const fallbackNext = applyOrderShopkeeperAction(order, action);
+    if (!updatedLocal) {
       const targetStore: Department = order.storeKey ?? 'stationery';
-      const nextAll = orders.map((o) =>
-        o.orderId === order.orderId ? { ...fallbackNext, storeKey: targetStore } : o
-      );
-      setOrders(nextAll);
-      await saveStoreOrdersAsync(
-        targetStore,
-        nextAll.filter((o) => (o.storeKey ?? 'stationery') === targetStore)
-      );
-      showToast(successMsg);
+      const nextStoreOrders = orders
+        .map((o) => (o.orderId === order.orderId ? { ...authoritative, storeKey: targetStore } : o))
+        .filter((o) => (o.storeKey ?? 'stationery') === targetStore);
+      await saveStoreOrdersAsync(targetStore, nextStoreOrders);
     }
+
+    // Sync to Cloud Firestore when connected
+    if (isVerifiedShopkeeperFirebaseUser(auth.currentUser)) {
+      void syncOrderUpdateToFirestore(authoritative).catch(() => {});
+    }
+
+    showToast(successMsg);
   };
 
   const handleLoadSampleOrders = async () => {
@@ -407,6 +575,9 @@ export default function ShopkeeperHub({
       showToast('Sample orders are already loaded.');
       return;
     }
+
+    // Persist sample orders to both server hub (so PATCH/SSE work identically) and local cache
+    await Promise.all(toSeed.map((ord) => submitOrderToServer(ord)));
 
     const byStore: Record<Department, OrderRecord[]> = {
       stationery: orders.filter((o) => (o.storeKey ?? 'stationery') === 'stationery'),
@@ -480,11 +651,19 @@ export default function ShopkeeperHub({
     });
   }, [products, productStoreFilter, productSearch]);
 
-  const persistProducts = useCallback((next: Product[], message: string) => {
-    setProducts(next);
-    saveStoredCatalog(next);
-    showToast(message);
-  }, [showToast]);
+  const persistProducts = useCallback(
+    (next: Product[], message: string) => {
+      setProducts(next);
+      saveStoredCatalog(next);
+      void publishSharedStoreState(
+        { catalog: serializeProducts(next) },
+        csrfToken,
+        onRefreshCsrf
+      );
+      showToast(message);
+    },
+    [csrfToken, onRefreshCsrf, showToast]
+  );
 
   const handleSaveInlinePrice = (prod: Product) => {
     const draft = inlinePriceDrafts[prod.id];
@@ -731,7 +910,11 @@ export default function ShopkeeperHub({
   const handleSaveStoreSettings = (e: React.FormEvent) => {
     e.preventDefault();
     saveStoredDesign(designConfig);
-    showToast('Store delivery defaults & UPI settings saved live.');
+    void publishSharedStoreState({ design: designConfig }, csrfToken, onRefreshCsrf);
+    if (isVerifiedShopkeeperFirebaseUser(auth.currentUser)) {
+      void syncStoreConfigToFirestore(designConfig).catch(() => {});
+    }
+    showToast('Store delivery defaults & UPI settings saved live across all devices.');
   };
 
   const handleChangePasscode = async (e: React.FormEvent) => {
@@ -789,6 +972,8 @@ export default function ShopkeeperHub({
     return (
       <ShopkeeperDesignStudio
         initialFullscreen
+        csrfToken={csrfToken}
+        onRefreshCsrf={onRefreshCsrf}
         onExitDesign={() => setDesignModeOpen(false)}
         onLock={onLock}
       />
@@ -858,8 +1043,37 @@ export default function ShopkeeperHub({
             })}
           </nav>
 
-          {/* Right Primary Actions: Design Full-Screen Mode + Live Site + Lock */}
+          {/* Right Primary Actions: Sound + Cloud Sync + Design Full-Screen Mode + Live Site + Lock */}
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSoundEnabled((s) => !s)}
+              aria-label={soundEnabled ? 'Mute new order sound' : 'Unmute new order sound'}
+              title={soundEnabled ? 'New order sound chime: ON' : 'New order sound chime: OFF'}
+              className="w-9 h-9 rounded-lg bg-[#1E293B] hover:bg-[#334155] text-[#CBD5E1] hover:text-white flex items-center justify-center cursor-pointer"
+            >
+              {soundEnabled ? <Volume2 className="w-4 h-4 text-[#D9F238]" /> : <VolumeX className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleToggleCloudSync()}
+              disabled={cloudConnecting}
+              title={
+                isCloudSynced
+                  ? 'Google Cloud Firestore Sync active across all regions'
+                  : 'Connect Google account for multi-region Cloud Firestore sync'
+              }
+              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                isCloudSynced
+                  ? 'bg-[#065F46] text-[#D1FAE5] border border-[#10B981]'
+                  : 'bg-[#1E293B] hover:bg-[#334155] text-[#CBD5E1]'
+              }`}
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              <span>{isCloudSynced ? 'Cloud Synced' : cloudConnecting ? 'Connecting...' : 'Cloud Sync'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setDesignModeOpen(true)}
@@ -919,6 +1133,52 @@ export default function ShopkeeperHub({
 
       {/* Main Content Workspace */}
       <main className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {/* Instant Real-Time Incoming Order Pop-up Banner (No Reload Needed) */}
+        {liveArrivalBanner && (
+          <div
+            role="alert"
+            data-testid="live-order-alert"
+            className="bg-[#0F766E] text-white border-2 border-[#111827] rounded-2xl px-4 sm:px-5 py-3.5 shadow-[5px_5px_0px_#D9F238] flex flex-wrap items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-full bg-[#D9F238] text-[#111827] border-2 border-[#111827] flex items-center justify-center shrink-0">
+                <Bell className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[11px] font-mono font-extrabold uppercase tracking-wider text-[#D9F238]">
+                  New Order Popped In Live
+                </p>
+                <p className="text-sm font-extrabold truncate">
+                  #{liveArrivalBanner.orderId} · {liveArrivalBanner.customer.fullName} ·{' '}
+                  {formatINR(liveArrivalBanner.total)}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {activeSection !== 'orders' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSection('orders');
+                    setOrderFilter('all');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#D9F238] text-[#111827] border-2 border-[#111827] text-xs font-extrabold cursor-pointer"
+                >
+                  View Order
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setLiveArrivalBanner(null)}
+                aria-label="Dismiss new order alert"
+                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Live Toast Banner */}
         {toast && (
           <div
@@ -1006,11 +1266,28 @@ export default function ShopkeeperHub({
             <div className="bg-white border-2 border-[#111827] rounded-2xl p-4 sm:p-5 shadow-[4px_4px_0px_#111827] space-y-4">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
-                  <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#111827]">
-                    Customer Orders &amp; Delivery Control
-                  </h1>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#111827]">
+                      Customer Orders &amp; Delivery Control
+                    </h1>
+                    <span
+                      data-stream-state={streamState}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold border ${
+                        streamState === 'live'
+                          ? 'bg-[#D1FAE5] text-[#065F46] border-[#10B981]'
+                          : 'bg-[#FEF3C7] text-[#92400E] border-[#D97706]'
+                      }`}
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          streamState === 'live' ? 'bg-[#10B981] animate-pulse' : 'bg-[#D97706]'
+                        }`}
+                      />
+                      {streamState === 'live' ? 'Live Auto-Sync' : 'Connecting...'}
+                    </span>
+                  </div>
                   <p className="text-xs sm:text-sm text-[#4B5563] mt-0.5">
-                    Verify payments, confirm or cancel orders, and set exact delivery times for customers.
+                    New orders from any browser appear here automatically without reloading. Verify payments, confirm or cancel orders, and set delivery times.
                   </p>
                 </div>
 
@@ -1132,7 +1409,7 @@ export default function ShopkeeperHub({
               </div>
             ) : (
               <div className="space-y-4">
-                {filteredOrders.map((order) => {
+                {filteredOrders.slice(0, visibleOrderLimit).map((order) => {
                   const state = getOrderDashboardState(order);
                   const badge = STATE_BADGE_STYLES[state];
                   const storeKey: Department = order.storeKey ?? 'stationery';
@@ -1140,14 +1417,17 @@ export default function ShopkeeperHub({
                   const etaValue = etaDrafts[order.orderId] ?? order.estimatedDelivery;
                   const noteValue = etaNoteDrafts[order.orderId] ?? order.deliveryPromiseNote ?? '';
                   const isCancelOpen = cancelOpenFor === order.orderId;
+                  const isJustArrived = recentlyArrivedIds.includes(order.orderId);
 
                   return (
                     <article
                       key={order.orderId}
                       data-order-id={order.orderId}
-                      className={`bg-white border-2 border-[#111827] rounded-2xl shadow-[4px_4px_0px_#111827] overflow-hidden ${
-                        order.cancelled ? 'opacity-90' : ''
-                      }`}
+                      className={`tc-card-perf bg-white border-2 rounded-2xl overflow-hidden transition-shadow ${
+                        isJustArrived
+                          ? 'border-[#0F766E] shadow-[5px_5px_0px_#D9F238] ring-2 ring-[#10B981]/40'
+                          : 'border-[#111827] shadow-[4px_4px_0px_#111827]'
+                      } ${order.cancelled ? 'opacity-90' : ''}`}
                     >
                       {/* Order Header */}
                       <div className="px-4 sm:px-5 py-3.5 bg-[#F7F5EE] border-b-2 border-[#111827] flex flex-wrap items-center justify-between gap-3">
@@ -1155,6 +1435,11 @@ export default function ShopkeeperHub({
                           <span className="font-mono text-sm font-extrabold text-[#111827]">
                             #{order.orderId}
                           </span>
+                          {isJustArrived && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#D9F238] text-[#111827] border border-[#111827] text-[10px] font-mono font-extrabold uppercase tracking-wider">
+                              NEW LIVE
+                            </span>
+                          )}
                           <span
                             className={`px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold uppercase tracking-wide ${badge.bg} ${badge.text} ${badge.border}`}
                           >
@@ -1501,6 +1786,19 @@ export default function ShopkeeperHub({
                     </article>
                   );
                 })}
+                {filteredOrders.length > visibleOrderLimit && (
+                  <div className="pt-2 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleOrderLimit((n) => n + 25)}
+                      className="tactile-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white hover:bg-[#D9F238] text-[#111827] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                    >
+                      <span>
+                        Show More Orders ({filteredOrders.length - visibleOrderLimit} remaining)
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -2094,6 +2392,10 @@ export default function ShopkeeperHub({
                     <div className="relative">
                       <input
                         type={showNewPasscode ? 'text' : 'password'}
+                        inputMode="text"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
                         value={newPasscode}
                         onChange={(e) => setNewPasscode(e.target.value)}
                         placeholder="e.g. True-Colors#2026!"
@@ -2115,6 +2417,10 @@ export default function ShopkeeperHub({
                     </label>
                     <input
                       type={showNewPasscode ? 'text' : 'password'}
+                      inputMode="text"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       value={confirmNewPasscode}
                       onChange={(e) => setConfirmNewPasscode(e.target.value)}
                       placeholder="Re-enter new passcode"

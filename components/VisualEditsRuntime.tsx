@@ -43,6 +43,7 @@ import type {
   SelectedElementSnapshot,
   StudioToRuntimeMessage,
 } from '@/lib/visual-editor-bridge';
+import { fetchSharedStoreState } from '@/lib/realtime-client';
 
 interface OverlayRect {
   top: number;
@@ -411,11 +412,23 @@ export default function VisualEditsRuntime() {
   useEffect(() => {
     if (route.startsWith('/shopkeeper')) return;
 
+    let active = true;
     const studioFlag = isInsideStudioIframe();
     queueMicrotask(() => {
+      if (!active) return;
       setInStudio(studioFlag);
       setDocState(readStoredVisualEdits());
     });
+
+    if (!studioFlag) {
+      void fetchSharedStoreState().then((shared) => {
+        if (!active || !shared?.visualEdits) return;
+        const pages = shared.visualEdits.pages;
+        if (pages && Object.keys(pages).length > 0) {
+          setDocState(shared.visualEdits);
+        }
+      });
+    }
 
     let timerId: number | null = null;
     const markHydrated = () => {
@@ -438,6 +451,7 @@ export default function VisualEditsRuntime() {
     };
     window.addEventListener('storage', handleStorage);
     return () => {
+      active = false;
       window.removeEventListener('load', markHydrated);
       window.removeEventListener('storage', handleStorage);
       if (timerId !== null) window.clearTimeout(timerId);

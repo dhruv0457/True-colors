@@ -39,6 +39,10 @@ import {
   readCustomerProfileAsync,
   type UnifiedCustomerProfile,
 } from '@/lib/store-client';
+import {
+  fetchTrackedOrder,
+  openCustomerOrderTrackStream,
+} from '@/lib/realtime-client';
 
 interface OrderTrackerModalProps {
   isOpen: boolean;
@@ -96,6 +100,7 @@ function OrderTrackerContent({
   const [liveAllStoreOrders, setLiveAllStoreOrders] = useState<OrderRecord[]>(() =>
     readAllStoresOrders()
   );
+  const [serverTrackedOrders, setServerTrackedOrders] = useState<Record<string, OrderRecord>>({});
   const [liveProfile, setLiveProfile] = useState<UnifiedCustomerProfile>(
     () => propProfile ?? readCustomerProfile() ?? DEFAULT_CUSTOMER_PROFILE
   );
@@ -107,7 +112,7 @@ function OrderTrackerContent({
     new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
   );
 
-  // Combine live orders across all 3 stores + any passed prop orders + sample demo orders for testing
+  // Combine live orders across all 3 stores + server-synced tracking updates + sample demo orders
   const { realOrders, allTrackableOrders } = useMemo(() => {
     const mergedReal: OrderRecord[] = [];
     const seen = new Set<string>();
@@ -115,7 +120,33 @@ function OrderTrackerContent({
     for (const ord of [...propOrders, ...liveAllStoreOrders]) {
       if (!seen.has(ord.orderId)) {
         seen.add(ord.orderId);
-        mergedReal.push({ ...ord, storeKey: ord.storeKey ?? 'stationery' });
+        const serverFresh = serverTrackedOrders[ord.orderId];
+        mergedReal.push({
+          ...ord,
+          ...(serverFresh
+            ? {
+                statusStep: serverFresh.statusStep,
+                statusLabel: serverFresh.statusLabel,
+                estimatedDelivery: serverFresh.estimatedDelivery,
+                deliveryPromiseNote: serverFresh.deliveryPromiseNote,
+                paymentStatus: serverFresh.paymentStatus,
+                paymentVerifiedAt: serverFresh.paymentVerifiedAt,
+                paymentNote: serverFresh.paymentNote,
+                confirmedAt: serverFresh.confirmedAt,
+                cancelled: serverFresh.cancelled,
+                cancelledAt: serverFresh.cancelledAt,
+                cancellationReason: serverFresh.cancellationReason,
+              }
+            : {}),
+          storeKey: ord.storeKey ?? 'stationery',
+        });
+      }
+    }
+
+    for (const serverOrd of Object.values(serverTrackedOrders)) {
+      if (!seen.has(serverOrd.orderId)) {
+        seen.add(serverOrd.orderId);
+        mergedReal.unshift({ ...serverOrd, storeKey: serverOrd.storeKey ?? 'stationery' });
       }
     }
 
@@ -128,7 +159,7 @@ function OrderTrackerContent({
     }
 
     return { realOrders: mergedReal, allTrackableOrders: combined };
-  }, [propOrders, liveAllStoreOrders]);
+  }, [propOrders, liveAllStoreOrders, serverTrackedOrders]);
 
   // Filter orders matched to the signed-in profile (or all real orders in this browser)
   const profileOrders = useMemo(() => {
@@ -252,7 +283,22 @@ function OrderTrackerContent({
   }));
   const isDemoOrder = !realOrders.some((o) => o.orderId === activeOrder?.orderId);
 
-  const handleLookup = (e: React.FormEvent) => {
+  // Subscribe to real-time SSE status/ETA updates from /shopkeeper for the active real order
+  useEffect(() => {
+    if (!activeOrder?.orderId) return;
+    const isBuiltInSample = SAMPLE_TRACKER_ORDERS.some((s) => s.orderId === activeOrder.orderId);
+    if (isBuiltInSample) return;
+
+    const closeStream = openCustomerOrderTrackStream(activeOrder.orderId, (fresh) => {
+      setServerTrackedOrders((prev) => ({ ...prev, [fresh.orderId]: fresh }));
+      setLastSyncedTime(
+        new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+      );
+    });
+    return () => closeStream();
+  }, [activeOrder?.orderId]);
+
+  const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = query.trim().replace(/^#/, '').toUpperCase();
     if (!cleaned) {
@@ -260,7 +306,7 @@ function OrderTrackerContent({
       return;
     }
 
-    // Re-read latest from storage in case an order was just placed or updated
+    // Re-read latest from storage + check cross-browser server tracking API
     const freshReal = readAllStoresOrders();
     setLiveAllStoreOrders(freshReal);
     const searchPool = [...freshReal, ...allTrackableOrders];
@@ -271,6 +317,23 @@ function OrderTrackerContent({
 
     if (partial) {
       setSelectedOrderId(partial.orderId);
+      setDeptFilter('all');
+      setLookupError('');
+      setLastSyncedTime(
+        new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+      );
+      // Also fetch authoritative server state in case shopkeeper updated it from another browser
+      const remote = await fetchTrackedOrder(partial.orderId);
+      if (remote) {
+        setServerTrackedOrders((prev) => ({ ...prev, [remote.orderId]: remote }));
+      }
+      return;
+    }
+
+    const remoteMatch = await fetchTrackedOrder(cleaned);
+    if (remoteMatch) {
+      setServerTrackedOrders((prev) => ({ ...prev, [remoteMatch.orderId]: remoteMatch }));
+      setSelectedOrderId(remoteMatch.orderId);
       setDeptFilter('all');
       setLookupError('');
       setLastSyncedTime(

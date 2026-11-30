@@ -52,6 +52,7 @@ import {
   DEFAULT_PROMO_CONFIG,
   PRODUCTS,
   STORE_THEMES,
+  deserializeProducts,
   formatINR,
   getProductBadges,
   getProductBulkSlabs,
@@ -66,6 +67,12 @@ import {
   type StoreLegalConfig,
   type StorefrontDesignConfig,
 } from '@/lib/catalog';
+import {
+  fetchSharedStoreState,
+  openCustomerOrderTrackStream,
+  submitOrderToServer,
+} from '@/lib/realtime-client';
+import { syncOrderCreateToFirestore } from '@/lib/firestore-sync';
 import {
   DEFAULT_CUSTOMER_PROFILE,
   SHARED_STORAGE_KEYS,
@@ -259,8 +266,24 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
         setOrders(loadedOrders);
         setNotifications(storeNotes);
         if (storeNotes[0]) lastSeenNotifIdRef.current = storeNotes[0].id;
+
+        // Pull latest shared catalog & store settings from edge-cached /api/store-state
+        const shared = await fetchSharedStoreState();
+        if (!active || !shared) return;
+        if (Array.isArray(shared.catalog) && shared.catalog.length > 0) {
+          const hydrated = deserializeProducts(shared.catalog);
+          setCatalog(hydrated);
+          saveStoredCatalog(hydrated);
+        }
+        if (shared.design) {
+          setDesignConfig((prev) => ({
+            ...prev,
+            ...shared.design,
+            upi: { ...prev.upi, ...(shared.design?.upi ?? {}) },
+          }));
+        }
       })();
-    }, 600);
+    }, 220);
 
     return () => {
       active = false;
@@ -328,6 +351,79 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
       window.removeEventListener('storage', onStorage);
     };
   }, [storeKey]);
+
+  // Live SSE sync for this customer's active orders (max 3 concurrent streams; 0 for browsing visitors)
+  // so Shopkeeper Confirm / Cancel / Delivery Time updates appear immediately in My Orders with ZERO reload
+  const activeLiveOrderIdsKey = useMemo(
+    () =>
+      orders
+        .filter((o) => !o.cancelled && o.statusStep < 4)
+        .slice(0, 3)
+        .map((o) => o.orderId)
+        .join(','),
+    [orders]
+  );
+
+  useEffect(() => {
+    if (!activeLiveOrderIdsKey) return;
+    let active = true;
+    const ids = activeLiveOrderIdsKey.split(',').filter(Boolean);
+    const cleanups = ids.map((orderId) =>
+      openCustomerOrderTrackStream(orderId, (live) => {
+        if (!active) return;
+        setOrders((prev) => {
+          let changed = false;
+          const next = prev.map((existing) => {
+            if (existing.orderId !== live.orderId) return existing;
+            if (
+              existing.statusStep === live.statusStep &&
+              existing.statusLabel === live.statusLabel &&
+              existing.estimatedDelivery === live.estimatedDelivery &&
+              existing.paymentStatus === live.paymentStatus &&
+              Boolean(existing.cancelled) === Boolean(live.cancelled) &&
+              (existing.cancellationReason ?? '') === (live.cancellationReason ?? '') &&
+              (existing.deliveryPromiseNote ?? '') === (live.deliveryPromiseNote ?? '') &&
+              (existing.confirmedAt ?? '') === (live.confirmedAt ?? '')
+            ) {
+              return existing;
+            }
+            changed = true;
+            return {
+              ...existing,
+              statusStep: live.statusStep,
+              statusLabel: live.statusLabel,
+              estimatedDelivery: live.estimatedDelivery,
+              paymentStatus: live.paymentStatus,
+              cancelled: live.cancelled,
+              cancelledAt: live.cancelledAt,
+              cancellationReason: live.cancellationReason,
+              confirmedAt: live.confirmedAt,
+              deliveryPromiseNote: live.deliveryPromiseNote,
+            };
+          });
+          if (!changed) return prev;
+          saveStoreOrders(storeKey, next);
+          const { notifications: syncedAllNotes, nextStatusMap } =
+            syncOrderStatusChangeNotifications(next, prevOrderStatusMapRef.current);
+          prevOrderStatusMapRef.current = nextStatusMap;
+          const storeIds = new Set(next.map((o) => o.orderId));
+          const freshNotes = syncedAllNotes.filter((n) => storeIds.has(n.orderId));
+          setNotifications(freshNotes);
+          const latest = freshNotes[0];
+          if (latest && latest.id !== lastSeenNotifIdRef.current) {
+            lastSeenNotifIdRef.current = latest.id;
+            setActiveAlert(latest);
+          }
+          return next;
+        });
+      })
+    );
+
+    return () => {
+      active = false;
+      cleanups.forEach((close) => close());
+    };
+  }, [activeLiveOrderIdsKey, storeKey]);
 
   // Products belonging strictly to this department store
   const storeProducts = useMemo(
@@ -588,6 +684,11 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
         setCustomerProfile(autoProfile);
         saveCustomerProfile(autoProfile);
       }
+
+      // Immediately push order to server so /shopkeeper receives it live across browsers with zero reload
+      void submitOrderToServer(stampedOrder);
+      // Also persist to Cloud Firestore when customer is signed into Google
+      void syncOrderCreateToFirestore(stampedOrder).catch(() => {});
     },
     [catalog, customerProfile, orders, storeKey]
   );

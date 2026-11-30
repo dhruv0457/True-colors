@@ -37,9 +37,10 @@ export function getAuthMode(): 'env' | 'claimed' | 'setup' {
 
 export function claimInitialPasscode(passcode: string): boolean {
   if (getAuthMode() !== 'setup') return false;
+  const normalized = passcode.normalize('NFC');
   const state = getAuthState();
   const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(passcode, salt, 64).toString('hex');
+  const hash = crypto.scryptSync(normalized, salt, 64).toString('hex');
   state.claimedSalt = salt;
   state.claimedHashHex = hash;
   return true;
@@ -48,9 +49,10 @@ export function claimInitialPasscode(passcode: string): boolean {
 export function updateClaimedPasscode(nextPasscode: string): boolean {
   // Never override a configured SHOPKEEPER_PASSCODE environment secret
   if (getAuthMode() === 'env') return false;
+  const normalized = nextPasscode.normalize('NFC');
   const state = getAuthState();
   const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(nextPasscode, salt, 64).toString('hex');
+  const hash = crypto.scryptSync(normalized, salt, 64).toString('hex');
   state.claimedSalt = salt;
   state.claimedHashHex = hash;
   return true;
@@ -60,9 +62,11 @@ export function verifyPasscode(candidate: string): boolean {
   const mode = getAuthMode();
   if (mode === 'setup') return false;
 
+  const normalizedCandidate = candidate.normalize('NFC');
+
   if (mode === 'env') {
-    const envPass = process.env.SHOPKEEPER_PASSCODE ?? '';
-    const a = crypto.createHash('sha256').update(candidate).digest();
+    const envPass = (process.env.SHOPKEEPER_PASSCODE ?? '').normalize('NFC');
+    const a = crypto.createHash('sha256').update(normalizedCandidate).digest();
     const b = crypto.createHash('sha256').update(envPass).digest();
     if (crypto.timingSafeEqual(a, b)) return true;
     // Also match trimmed envPass if user pasted without trailing newline from .env
@@ -76,7 +80,7 @@ export function verifyPasscode(candidate: string): boolean {
 
   const state = getAuthState();
   if (!state.claimedSalt || !state.claimedHashHex) return false;
-  const candidateHash = crypto.scryptSync(candidate, state.claimedSalt, 64);
+  const candidateHash = crypto.scryptSync(normalizedCandidate, state.claimedSalt, 64);
   const storedHash = Buffer.from(state.claimedHashHex, 'hex');
   if (candidateHash.length !== storedHash.length) return false;
   return crypto.timingSafeEqual(candidateHash, storedHash);
