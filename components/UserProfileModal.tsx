@@ -8,6 +8,7 @@ import {
   Check,
   Heart,
   MapPin,
+  Trash2,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import SafeProductImage from './SafeProductImage';
@@ -51,6 +52,8 @@ interface UserProfileModalProps {
   onOpenProduct: (product: Product) => void;
   onStartShopping: () => void;
   onProfileSaved: (profile: UnifiedCustomerProfile) => void;
+  onRemoveWishlistItem?: (productId: string) => void;
+  onOpenFullWishlist?: () => void;
 }
 
 function UserProfileModalContent({
@@ -71,6 +74,8 @@ function UserProfileModalContent({
   onOpenProduct,
   onStartShopping,
   onProfileSaved,
+  onRemoveWishlistItem,
+  onOpenFullWishlist,
 }: Omit<UserProfileModalProps, 'isOpen'>) {
   const [activeTab, setActiveTab] = useState<'orders' | 'profile'>(initialTab);
   const [storedOrders, setStoredOrders] = useState<OrderRecord[]>(propOrders);
@@ -427,11 +432,25 @@ function UserProfileModalContent({
               </form>
 
               <div className="lg:col-span-5 space-y-4 lg:border-l lg:border-[#E2E6EC] lg:pl-8">
-                <div className="flex items-center gap-2">
-                  <Heart className="w-4 h-4 text-[#B91C1C]" />
-                  <h3 className="text-base font-bold text-[#111827]">
-                    {storeName} Wishlist ({savedProducts.length})
-                  </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Heart className="w-4 h-4 text-[#B91C1C]" />
+                    <h3 className="text-base font-bold text-[#111827]">
+                      {storeName} Wishlist ({savedProducts.length})
+                    </h3>
+                  </div>
+                  {onOpenFullWishlist && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenFullWishlist();
+                      }}
+                      className="text-xs font-bold text-[#172554] hover:underline cursor-pointer"
+                    >
+                      View All Stores →
+                    </button>
+                  )}
                 </div>
 
                 {savedProducts.length === 0 ? (
@@ -442,35 +461,49 @@ function UserProfileModalContent({
                 ) : (
                   <div className="divide-y divide-[#E2E6EC]">
                     {savedProducts.map((prod) => (
-                      <button
+                      <div
                         key={prod.id}
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onOpenProduct(prod);
-                        }}
-                        className="w-full py-3 first:pt-0 flex items-center gap-3 text-left group cursor-pointer"
+                        className="py-3 first:pt-0 flex items-center gap-3"
                       >
-                        <div className="relative w-14 h-14 rounded-lg overflow-hidden bg-[#EEF0F3] border border-[#E2E6EC] shrink-0">
-                          <SafeProductImage
-                            src={prod.image}
-                            alt={prod.name}
-                            className="object-cover"
-                            sizes="56px"
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium text-[#101828] group-hover:text-[#1D4ED8] transition-colors truncate">
-                            {prod.name}
-                          </p>
-                          <p className="text-xs text-[#475467] mt-0.5">
-                            {prod.subcategory} ·{' '}
-                            <span className="font-mono text-[#101828] tabular-nums">
-                              {formatINR(prod.price)}
-                            </span>
-                          </p>
-                        </div>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenProduct(prod);
+                          }}
+                          className="flex-1 min-w-0 flex items-center gap-3 text-left group cursor-pointer"
+                        >
+                          <div className="relative w-14 h-14 rounded-lg overflow-hidden bg-[#EEF0F3] border border-[#E2E6EC] shrink-0">
+                            <SafeProductImage
+                              src={prod.image}
+                              alt={prod.name}
+                              className="object-cover"
+                              sizes="56px"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium text-[#101828] group-hover:text-[#1D4ED8] transition-colors truncate">
+                              {prod.name}
+                            </p>
+                            <p className="text-xs text-[#475467] mt-0.5">
+                              {prod.subcategory} ·{' '}
+                              <span className="font-mono text-[#101828] tabular-nums">
+                                {formatINR(prod.price)}
+                              </span>
+                            </p>
+                          </div>
+                        </button>
+                        {onRemoveWishlistItem && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveWishlistItem(prod.id)}
+                            aria-label={`Remove ${prod.name} from wishlist`}
+                            className="w-8 h-8 rounded-full border border-[#E2E6EC] hover:border-[#B91C1C] hover:bg-[#FEE2E2] text-[#B91C1C] flex items-center justify-center shrink-0 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     ))}
                   </div>
                 )}

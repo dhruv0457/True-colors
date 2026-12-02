@@ -29,6 +29,7 @@ import {
   BookOpen,
   ArrowUpRight,
   AlertTriangle,
+  Heart,
 } from 'lucide-react';
 import ProductCard from './ProductCard';
 import type { OrderNotification } from './OrderAlertToast';
@@ -40,6 +41,7 @@ const UserProfileModal = dynamic(() => import('./UserProfileModal'), { ssr: fals
 const OrderTrackerModal = dynamic(() => import('./OrderTrackerModal'), { ssr: false });
 const UnifiedLoginModal = dynamic(() => import('./UnifiedLoginModal'), { ssr: false });
 const OrderAlertToast = dynamic(() => import('./OrderAlertToast'), { ssr: false });
+const WishlistModal = dynamic(() => import('./WishlistModal'), { ssr: false });
 import {
   LiveSaleTicker,
   StoreBigHoardingCarousel,
@@ -78,11 +80,9 @@ import {
   SHARED_STORAGE_KEYS,
   getStoreCartKey,
   getStoreOrdersKey,
-  getStoreWishlistKey,
   readCustomerProfileAsync,
   readStoreCart,
   readStoreOrdersAsync,
-  readStoreWishlist,
   readStoredCatalog,
   readStoredDesign,
   readStoredLegal,
@@ -91,12 +91,22 @@ import {
   saveCustomerProfile,
   saveStoreCart,
   saveStoreOrders,
-  saveStoreWishlist,
   saveStoredCatalog,
   saveStoredNotifications,
   syncOrderStatusChangeNotifications,
   type UnifiedCustomerProfile,
 } from '@/lib/store-client';
+import {
+  WISHLIST_UPDATED_EVENT,
+  clearStoreOrAllWishlists,
+  createEmptyWishlistMap,
+  isWishlistStorageKey,
+  readAllWishlists,
+  removeProductFromStoreWishlist,
+  resolveWishlistEntries,
+  toggleProductInStoreWishlist,
+  type StoreWishlistMap,
+} from '@/lib/wishlist';
 import { scheduleIdleTask, useDebouncedValue } from '@/lib/use-debounced-value';
 import { useVoiceSearch } from '@/hooks/use-voice-search';
 import {
@@ -145,10 +155,11 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
     DEFAULT_CUSTOMER_PROFILE
   );
 
-  // STRICTLY ISOLATED per-store state (never leaks across /stationery, /print, /gifts)
+  // STRICTLY ISOLATED per-store cart & orders; cross-store wishlists persisted in localStorage
   const [cart, setCart] = useState<CartItem[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
-  const [wishlist, setWishlist] = useState<string[]>([]);
+  const [allWishlists, setAllWishlists] = useState<StoreWishlistMap>(createEmptyWishlistMap);
+  const wishlist = allWishlists[storeKey];
   const [notifications, setNotifications] = useState<OrderNotification[]>([]);
   const [activeAlert, setActiveAlert] = useState<OrderNotification | null>(null);
   const [browserAlertsEnabled, setBrowserAlertsEnabled] = useState(false);
@@ -171,6 +182,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
   const [cartInitialStep, setCartInitialStep] = useState<'cart' | 'checkout'>('cart');
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [profileInitialTab, setProfileInitialTab] = useState<'orders' | 'profile'>('orders');
+  const [wishlistModalOpen, setWishlistModalOpen] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [trackerOpen, setTrackerOpen] = useState(false);
   const [trackerOrderId, setTrackerOrderId] = useState<string | null>(null);
@@ -193,14 +205,14 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
       const loadedPromo = readStoredPromo();
       const loadedDesign = readStoredDesign();
       const loadedCart = readStoreCart(storeKey, loadedCatalog);
-      const loadedWishlist = readStoreWishlist(storeKey);
+      const loadedWishlists = readAllWishlists();
 
       setCatalog(loadedCatalog);
       setLegalConfig(loadedLegal);
       setPromoConfig(loadedPromo);
       setDesignConfig(loadedDesign);
       setCart(loadedCart);
-      setWishlist(loadedWishlist);
+      setAllWishlists(loadedWishlists);
 
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
@@ -291,23 +303,17 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
     };
   }, [storeKey]);
 
-  // Persist isolated cart & wishlist
+  // Persist isolated cart
   useEffect(() => {
     if (!hydratedRef.current) return;
     saveStoreCart(storeKey, cart);
   }, [cart, storeKey]);
 
-  useEffect(() => {
-    if (!hydratedRef.current) return;
-    saveStoreWishlist(storeKey, wishlist);
-  }, [wishlist, storeKey]);
-
-  // Cross-tab sync: catalog, promos, store design, unified login, and ONLY this store's orders/notifications
+  // Cross-tab & same-tab sync: catalog, promos, store design, unified login, wishlists, and THIS store's orders/notifications
   useEffect(() => {
     let active = true;
     const ordersKey = getStoreOrdersKey(storeKey);
     const cartKey = getStoreCartKey(storeKey);
-    const wishlistKey = getStoreWishlistKey(storeKey);
 
     const onStorage = (e: StorageEvent) => {
       if (e.key === SHARED_STORAGE_KEYS.catalog) {
@@ -324,8 +330,8 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
         });
       } else if (e.key === cartKey) {
         setCart(readStoreCart(storeKey, readStoredCatalog()));
-      } else if (e.key === wishlistKey) {
-        setWishlist(readStoreWishlist(storeKey));
+      } else if (isWishlistStorageKey(e.key)) {
+        setAllWishlists(readAllWishlists());
       } else if (e.key === ordersKey || e.key === SHARED_STORAGE_KEYS.notifications) {
         void readStoreOrdersAsync(storeKey).then((freshOrders) => {
           if (!active) return;
@@ -345,10 +351,16 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
       }
     };
 
+    const onWishlistUpdated = () => {
+      if (active) setAllWishlists(readAllWishlists());
+    };
+
     window.addEventListener('storage', onStorage);
+    window.addEventListener(WISHLIST_UPDATED_EVENT, onWishlistUpdated);
     return () => {
       active = false;
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener(WISHLIST_UPDATED_EVENT, onWishlistUpdated);
     };
   }, [storeKey]);
 
@@ -542,17 +554,37 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
 
   const handleToggleWishlist = useCallback(
     (productId: string) => {
-      setWishlist((prev) => {
-        const exists = prev.includes(productId);
-        showToast(
-          exists
-            ? `Removed from ${theme.shortName} wishlist`
-            : `Saved to ${theme.shortName} wishlist`
-        );
-        return exists ? prev.filter((id) => id !== productId) : [productId, ...prev];
-      });
+      const { map, added } = toggleProductInStoreWishlist(storeKey, productId);
+      setAllWishlists(map);
+      showToast(
+        added
+          ? `Saved to ${theme.shortName} wishlist`
+          : `Removed from ${theme.shortName} wishlist`
+      );
     },
-    [showToast, theme.shortName]
+    [showToast, storeKey, theme.shortName]
+  );
+
+  const handleRemoveFromAnyWishlist = useCallback(
+    (targetStore: Department, productId: string) => {
+      const next = removeProductFromStoreWishlist(targetStore, productId);
+      setAllWishlists(next);
+      showToast(`Removed from ${STORE_THEMES[targetStore].shortName} wishlist`);
+    },
+    [showToast]
+  );
+
+  const handleClearWishlists = useCallback(
+    (target: 'all' | Department) => {
+      const next = clearStoreOrAllWishlists(target);
+      setAllWishlists(next);
+      showToast(
+        target === 'all'
+          ? 'Cleared all saved wishlist items'
+          : `Cleared ${STORE_THEMES[target].shortName} wishlist`
+      );
+    },
+    [showToast]
   );
 
   const handleAddToCart = useCallback(
@@ -1013,6 +1045,10 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
     (customizableOnly ? 1 : 0);
 
   const totalCartUnits = cart.reduce((sum, i) => sum + i.quantity, 0);
+  const totalWishlistCount = useMemo(
+    () => resolveWishlistEntries(allWishlists, catalog, 'all').length,
+    [allWishlists, catalog]
+  );
 
   const otherStores = (['stationery', 'printing', 'gifts'] as Department[]).filter(
     (k) => k !== storeKey
@@ -1195,6 +1231,33 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
                 setProfileModalOpen(true);
               }}
             />
+
+            <button
+              type="button"
+              onClick={() => setWishlistModalOpen(true)}
+              data-testid="header-wishlist-button"
+              className={`relative inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:h-10 sm:px-3 rounded-full border-2 border-[#111827] text-xs font-bold transition-colors cursor-pointer ${
+                totalWishlistCount > 0
+                  ? 'bg-[#F5C6D6] text-[#111827] hover:bg-[#D9F238]'
+                  : 'bg-white text-[#111827] hover:bg-[#F5C6D6]'
+              }`}
+              aria-label={`Open saved wishlist (${totalWishlistCount} saved)`}
+              title="View saved wishlist across Stationery, Print Studio & Gifts"
+            >
+              <Heart
+                className={`w-4 h-4 sm:w-3.5 sm:h-3.5 ${
+                  totalWishlistCount > 0
+                    ? 'fill-[#B91C1C] text-[#B91C1C]'
+                    : 'text-[#111827]'
+                }`}
+              />
+              <span className="hidden lg:inline">Wishlist</span>
+              {totalWishlistCount > 0 && (
+                <span className="font-mono text-[11px] font-extrabold text-[#B91C1C] tabular-nums">
+                  ({totalWishlistCount})
+                </span>
+              )}
+            </button>
 
             <button
               type="button"
@@ -1787,6 +1850,8 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
           product={detailProduct}
           returnWindowDays={legalConfig.returnWindowDays}
           customerProfile={customerProfile}
+          isWishlisted={wishlist.includes(detailProduct.id)}
+          onToggleWishlist={handleToggleWishlist}
           onClose={() => setDetailProduct(null)}
           onAddToCart={handleAddToCart}
           onBuyNow={handleBuyNow}
@@ -1845,6 +1910,24 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
           onOpenProduct={(prod) => setDetailProduct(prod)}
           onStartShopping={() => setProfileModalOpen(false)}
           onProfileSaved={(updated) => setCustomerProfile(updated)}
+          onRemoveWishlistItem={(productId) =>
+            handleRemoveFromAnyWishlist(storeKey, productId)
+          }
+          onOpenFullWishlist={() => setWishlistModalOpen(true)}
+        />
+      )}
+
+      {wishlistModalOpen && (
+        <WishlistModal
+          isOpen={wishlistModalOpen}
+          currentStore={storeKey}
+          catalog={catalog}
+          wishlists={allWishlists}
+          onClose={() => setWishlistModalOpen(false)}
+          onRemoveItem={handleRemoveFromAnyWishlist}
+          onClearWishlists={handleClearWishlists}
+          onAddToCurrentCart={handleQuickAdd}
+          onOpenProduct={(prod) => setDetailProduct(prod)}
         />
       )}
 

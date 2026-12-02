@@ -141,6 +141,7 @@ function ProductCard({
             e.stopPropagation();
             onToggleWishlist(product.id);
           }}
+          aria-pressed={isWishlisted}
           title={isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}
           aria-label={
             isWishlisted

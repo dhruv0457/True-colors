@@ -11,6 +11,7 @@ import {
   Trash2,
   ShoppingBag,
   Camera,
+  Heart,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import SafeProductImage from './SafeProductImage';
@@ -34,6 +35,8 @@ interface ProductDetailModalProps {
   product: Product | null;
   returnWindowDays?: number;
   customerProfile?: UnifiedCustomerProfile | null;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (productId: string) => void;
   onClose: () => void;
   onAddToCart: (
     product: Product,
@@ -67,6 +70,8 @@ function ProductDetailModalContent({
   product,
   returnWindowDays = 7,
   customerProfile,
+  isWishlisted = false,
+  onToggleWishlist,
   onClose,
   onAddToCart,
   onBuyNow,
@@ -75,6 +80,8 @@ function ProductDetailModalContent({
   product: Product;
   returnWindowDays?: number;
   customerProfile?: UnifiedCustomerProfile | null;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (productId: string) => void;
   onClose: () => void;
   onAddToCart: ProductDetailModalProps['onAddToCart'];
   onBuyNow: ProductDetailModalProps['onBuyNow'];
@@ -257,14 +264,42 @@ function ProductDetailModalContent({
           <p className="text-xs font-semibold text-[#475569] truncate">
             {product.departmentLabel} / {product.subcategory}
           </p>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close product details"
-            className="w-9 h-9 rounded-full border-2 border-[#111827] bg-[#F7F5EE] flex items-center justify-center text-[#111827] hover:bg-[#D9F238] transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onToggleWishlist && (
+              <button
+                type="button"
+                onClick={() => onToggleWishlist(product.id)}
+                aria-pressed={isWishlisted}
+                aria-label={
+                  isWishlisted
+                    ? `Remove ${product.name} from wishlist`
+                    : `Add ${product.name} to wishlist`
+                }
+                className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-full border-2 border-[#111827] text-xs font-bold transition-colors cursor-pointer ${
+                  isWishlisted
+                    ? 'bg-[#F5C6D6] text-[#B91C1C]'
+                    : 'bg-[#F7F5EE] hover:bg-[#F5C6D6] text-[#111827]'
+                }`}
+              >
+                <Heart
+                  className={`w-4 h-4 ${
+                    isWishlisted ? 'fill-[#B91C1C] text-[#B91C1C]' : 'text-[#111827]'
+                  }`}
+                />
+                <span className="hidden sm:inline">
+                  {isWishlisted ? 'Saved' : 'Save'}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close product details"
+              className="w-9 h-9 rounded-full border-2 border-[#111827] bg-[#F7F5EE] flex items-center justify-center text-[#111827] hover:bg-[#D9F238] transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Body */}

@@ -25,6 +25,7 @@ import {
   History,
   TrendingUp,
   AlertTriangle,
+  Heart,
 } from 'lucide-react';
 import SafeProductImage from './SafeProductImage';
 import OrderNotificationBell from './OrderNotificationBell';
@@ -53,6 +54,9 @@ const OrderTrackerModal = dynamic(() => import('./OrderTrackerModal'), {
   ssr: false,
 });
 const LegalPolicyModal = dynamic(() => import('./LegalPolicyModal'), {
+  ssr: false,
+});
+const WishlistModal = dynamic(() => import('./WishlistModal'), {
   ssr: false,
 });
 import {
@@ -93,6 +97,16 @@ import {
   syncOrderStatusChangeNotifications,
   type UnifiedCustomerProfile,
 } from '@/lib/store-client';
+import {
+  WISHLIST_UPDATED_EVENT,
+  clearStoreOrAllWishlists,
+  createEmptyWishlistMap,
+  isWishlistStorageKey,
+  readAllWishlists,
+  removeProductFromStoreWishlist,
+  resolveWishlistEntries,
+  type StoreWishlistMap,
+} from '@/lib/wishlist';
 import { scheduleIdleTask, useDebouncedValue } from '@/lib/use-debounced-value';
 import { useVoiceSearch } from '@/hooks/use-voice-search';
 import {
@@ -268,6 +282,8 @@ export default function LandingPageApp() {
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [trackerModalOpen, setTrackerModalOpen] = useState(false);
   const [trackerOrderId, setTrackerOrderId] = useState<string | null>(null);
+  const [wishlistModalOpen, setWishlistModalOpen] = useState(false);
+  const [allWishlists, setAllWishlists] = useState<StoreWishlistMap>(createEmptyWishlistMap);
   const [legalModalOpen, setLegalModalOpen] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTabId>('privacy');
   const [quickToast, setQuickToast] = useState<string | null>(null);
@@ -303,6 +319,7 @@ export default function LandingPageApp() {
       setDesign(readStoredDesign());
       setRecentSearches(readRecentSearches());
       setOrderNotifications(readStoredNotifications());
+      setAllWishlists(readAllWishlists());
     });
 
     const hydrateEncrypted = async () => {
@@ -357,6 +374,8 @@ export default function LandingPageApp() {
         });
       } else if (e.key === SHARED_STORAGE_KEYS.recentSearches) {
         setRecentSearches(readRecentSearches());
+      } else if (isWishlistStorageKey(e.key)) {
+        setAllWishlists(readAllWishlists());
       } else if (
         e.key === SHARED_STORAGE_KEYS.notifications ||
         (e.key && watchedOrderKeys.has(e.key))
@@ -371,11 +390,16 @@ export default function LandingPageApp() {
         });
       }
     };
+    const onWishlistUpdated = () => {
+      if (active) setAllWishlists(readAllWishlists());
+    };
     window.addEventListener('storage', onStorage);
+    window.addEventListener(WISHLIST_UPDATED_EVENT, onWishlistUpdated);
     return () => {
       active = false;
       cancelIdle();
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener(WISHLIST_UPDATED_EVENT, onWishlistUpdated);
     };
   }, []);
 
@@ -716,6 +740,11 @@ export default function LandingPageApp() {
     return collected.slice(0, 6);
   }, [catalog]);
 
+  const totalWishlistCount = useMemo(
+    () => resolveWishlistEntries(allWishlists, catalog, 'all').length,
+    [allWishlists, catalog]
+  );
+
   const openLegal = (tab: LegalTabId) => {
     setLegalTab(tab);
     setLegalModalOpen(true);
@@ -898,6 +927,33 @@ export default function LandingPageApp() {
                   setTrackerModalOpen(true);
                 }}
               />
+
+              <button
+                type="button"
+                onClick={() => setWishlistModalOpen(true)}
+                data-testid="landing-wishlist-button"
+                aria-label={`Open saved wishlist (${totalWishlistCount} saved)`}
+                title="View saved wishlist across Stationery, Print Studio & Gifts"
+                className={`inline-flex items-center justify-center gap-1.5 min-w-[40px] h-10 sm:h-auto px-2.5 sm:px-3.5 sm:py-2 rounded-full border-2 border-[#111827] text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  totalWishlistCount > 0
+                    ? 'bg-[#F5C6D6] text-[#111827] hover:bg-[#D9F238]'
+                    : 'bg-white text-[#111827] hover:bg-[#F5C6D6]'
+                }`}
+              >
+                <Heart
+                  className={`w-4 h-4 shrink-0 ${
+                    totalWishlistCount > 0
+                      ? 'fill-[#B91C1C] text-[#B91C1C]'
+                      : 'text-[#111827]'
+                  }`}
+                />
+                <span className="hidden xl:inline">Wishlist</span>
+                {totalWishlistCount > 0 && (
+                  <span className="font-mono text-[11px] font-extrabold text-[#B91C1C] tabular-nums">
+                    ({totalWishlistCount})
+                  </span>
+                )}
+              </button>
 
               <button
                 type="button"
@@ -1892,6 +1948,29 @@ export default function LandingPageApp() {
           defaultDepartment="all"
           onOpenProfile={() => setLoginModalOpen(true)}
           onClose={() => setTrackerModalOpen(false)}
+        />
+      )}
+
+      {wishlistModalOpen && (
+        <WishlistModal
+          isOpen={wishlistModalOpen}
+          catalog={catalog}
+          wishlists={allWishlists}
+          onClose={() => setWishlistModalOpen(false)}
+          onRemoveItem={(store, productId) => {
+            const next = removeProductFromStoreWishlist(store, productId);
+            setAllWishlists(next);
+            showToast(`Removed from ${STORE_THEMES[store].shortName} wishlist`);
+          }}
+          onClearWishlists={(target) => {
+            const next = clearStoreOrAllWishlists(target);
+            setAllWishlists(next);
+            showToast(
+              target === 'all'
+                ? 'Cleared all saved wishlist items'
+                : `Cleared ${STORE_THEMES[target].shortName} wishlist`
+            );
+          }}
         />
       )}
 
