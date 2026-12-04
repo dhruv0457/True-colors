@@ -18,8 +18,43 @@ export type OrderDashboardState =
 
 export type OrderFilterState = 'all' | OrderDashboardState;
 
+export interface StoreAnalyticsBreakdown {
+  storeKey: Department;
+  label: string;
+  ordersCount: number;
+  revenue: number;
+  netProfit: number;
+  colorHex: string;
+}
+
+export interface PaymentAnalyticsBreakdown {
+  method: 'upi' | 'cod';
+  label: string;
+  ordersCount: number;
+  revenue: number;
+  colorHex: string;
+}
+
+export interface TopProductAnalyticsItem {
+  productId: string;
+  name: string;
+  department: Department;
+  unitsSold: number;
+  revenue: number;
+}
+
+export interface PriceAdjustmentValidation {
+  valid: boolean;
+  error?: string;
+  originalTotal: number;
+  adjustedTotal: number;
+  discountAmount: number;
+  discountPercent: number;
+}
+
 export interface ShopkeeperAnalytics {
   totalOrders: number;
+  activeOrdersCount: number;
   uniqueCustomersCount: number;
   pendingVerificationCount: number;
   processingOrdersCount: number;
@@ -28,10 +63,19 @@ export interface ShopkeeperAnalytics {
   outForDeliveryCount: number;
   cancelledOrdersCount: number;
   grossRevenue: number;
+  grossOriginalRevenue: number;
+  totalDiscountsGiven: number;
+  totalProductCost: number;
+  netProfit: number;
+  hasProductCosts: boolean;
+  averageOrderValue: number;
   activeProductsCount: number;
   outOfStockCount: number;
   totalReviewsCount: number;
   averageStoreRating: number;
+  storeBreakdown: StoreAnalyticsBreakdown[];
+  paymentBreakdown: PaymentAnalyticsBreakdown[];
+  topProducts: TopProductAnalyticsItem[];
 }
 
 /**
@@ -82,6 +126,11 @@ export type ShopkeeperOrderAction =
     }
   | {
       type: 'restore-order';
+    }
+  | {
+      type: 'adjust-price';
+      newTotal: number;
+      note?: string;
     };
 
 export interface ProductDraftInput {
@@ -93,6 +142,7 @@ export interface ProductDraftInput {
   giftType?: GiftSubType;
   price: number;
   originalPrice?: number;
+  costPrice?: number;
   stockCount: number;
   inStock?: boolean;
   dispatchTime?: string;
@@ -156,19 +206,150 @@ function normalizeCustomerKey(order: OrderRecord): string {
 }
 
 /**
- * Computes real-time e-commerce KPIs including how many unique people placed orders.
+ * Strictly validates a shopkeeper order price adjustment:
+ * The shopkeeper may ONLY lower (or keep equal) the price relative to the order's originalTotal (X).
+ * Raising the price above X (Y > X) is always rejected.
+ */
+export function validatePriceAdjustment(
+  order: Pick<OrderRecord, 'total' | 'originalTotal'>,
+  rawNewTotal: number
+): PriceAdjustmentValidation {
+  const baseTotal = Math.max(
+    0,
+    Math.round(
+      Number.isFinite(order.originalTotal) && (order.originalTotal as number) > 0
+        ? (order.originalTotal as number)
+        : Number.isFinite(order.total)
+          ? order.total
+          : 0
+    )
+  );
+
+  if (typeof rawNewTotal !== 'number' || !Number.isFinite(rawNewTotal)) {
+    return {
+      valid: false,
+      error: 'Please enter a valid rupee amount.',
+      originalTotal: baseTotal,
+      adjustedTotal: baseTotal,
+      discountAmount: 0,
+      discountPercent: 0,
+    };
+  }
+
+  const adjustedTotal = Math.round(rawNewTotal);
+  if (adjustedTotal < 0) {
+    return {
+      valid: false,
+      error: 'Discounted price cannot be negative.',
+      originalTotal: baseTotal,
+      adjustedTotal: baseTotal,
+      discountAmount: 0,
+      discountPercent: 0,
+    };
+  }
+
+  if (adjustedTotal > baseTotal) {
+    return {
+      valid: false,
+      error: `New price (₹${adjustedTotal.toLocaleString('en-IN')}) cannot exceed the original order price of ₹${baseTotal.toLocaleString('en-IN')}. You can only lower the price to give a discount.`,
+      originalTotal: baseTotal,
+      adjustedTotal: baseTotal,
+      discountAmount: 0,
+      discountPercent: 0,
+    };
+  }
+
+  const discountAmount = Math.max(0, baseTotal - adjustedTotal);
+  const discountPercent =
+    baseTotal > 0 && discountAmount > 0
+      ? Math.round((discountAmount / baseTotal) * 1000) / 10
+      : 0;
+
+  return {
+    valid: true,
+    originalTotal: baseTotal,
+    adjustedTotal,
+    discountAmount,
+    discountPercent,
+  };
+}
+
+/**
+ * Computes strictly real-time e-commerce KPIs and chart breakdowns from actual orders & catalog.
+ * Never invents artificial figures: 0 orders produces ₹0 revenue, ₹0 net profit, and 0% slices.
  */
 export function computeShopkeeperAnalytics(
   orders: OrderRecord[],
   products: Product[]
 ): ShopkeeperAnalytics {
   const uniquePeople = new Set<string>();
+  let activeOrdersCount = 0;
   let pendingVerificationCount = 0;
   let processingOrdersCount = 0;
   let confirmedOrdersCount = 0;
   let outForDeliveryCount = 0;
   let cancelledOrdersCount = 0;
   let grossRevenue = 0;
+  let grossOriginalRevenue = 0;
+  let totalDiscountsGiven = 0;
+  let totalProductCost = 0;
+
+  const productById = new Map<string, Product>();
+  const productByName = new Map<string, Product>();
+  let hasProductCosts = false;
+  for (const prod of products) {
+    productById.set(prod.id, prod);
+    productByName.set(prod.name.toLowerCase(), prod);
+    if (typeof prod.costPrice === 'number' && Number.isFinite(prod.costPrice) && prod.costPrice > 0) {
+      hasProductCosts = true;
+    }
+  }
+
+  const storeMap: Record<Department, StoreAnalyticsBreakdown> = {
+    stationery: {
+      storeKey: 'stationery',
+      label: 'Stationery Store',
+      ordersCount: 0,
+      revenue: 0,
+      netProfit: 0,
+      colorHex: '#1E40AF',
+    },
+    printing: {
+      storeKey: 'printing',
+      label: 'Print Studio',
+      ordersCount: 0,
+      revenue: 0,
+      netProfit: 0,
+      colorHex: '#0F766E',
+    },
+    gifts: {
+      storeKey: 'gifts',
+      label: 'Gifts Store',
+      ordersCount: 0,
+      revenue: 0,
+      netProfit: 0,
+      colorHex: '#701A75',
+    },
+  };
+
+  const paymentMap: Record<'upi' | 'cod', PaymentAnalyticsBreakdown> = {
+    upi: {
+      method: 'upi',
+      label: 'UPI / Online',
+      ordersCount: 0,
+      revenue: 0,
+      colorHex: '#0F766E',
+    },
+    cod: {
+      method: 'cod',
+      label: 'Cash on Delivery',
+      ordersCount: 0,
+      revenue: 0,
+      colorHex: '#D97706',
+    },
+  };
+
+  const topProductsMap = new Map<string, TopProductAnalyticsItem>();
 
   for (const ord of orders) {
     uniquePeople.add(normalizeCustomerKey(ord));
@@ -178,7 +359,68 @@ export function computeShopkeeperAnalytics(
       continue;
     }
 
-    grossRevenue += Number.isFinite(ord.total) ? Math.max(0, ord.total) : 0;
+    activeOrdersCount += 1;
+    const realizedTotal = Number.isFinite(ord.total) ? Math.max(0, ord.total) : 0;
+    const baseTotal =
+      typeof ord.originalTotal === 'number' && Number.isFinite(ord.originalTotal) && ord.originalTotal >= realizedTotal
+        ? ord.originalTotal
+        : realizedTotal;
+    const shopDiscount =
+      typeof ord.shopkeeperDiscountAmount === 'number' && Number.isFinite(ord.shopkeeperDiscountAmount)
+        ? Math.max(0, ord.shopkeeperDiscountAmount)
+        : Math.max(0, baseTotal - realizedTotal);
+    const catalogDiscount = Number.isFinite(ord.discount) ? Math.max(0, ord.discount) : 0;
+
+    grossRevenue += realizedTotal;
+    grossOriginalRevenue += baseTotal;
+    totalDiscountsGiven += shopDiscount + catalogDiscount;
+
+    let orderCost = 0;
+    const storeKey: Department =
+      ord.storeKey && storeMap[ord.storeKey] ? ord.storeKey : 'stationery';
+
+    for (const item of ord.items ?? []) {
+      const qty = Math.max(1, Number(item.quantity) || 1);
+      const unitPrice = Math.max(0, Number(item.unitPrice) || 0);
+      const matchedProduct =
+        (item.productId ? productById.get(item.productId) : undefined) ??
+        productByName.get((item.name ?? '').toLowerCase());
+
+      if (
+        matchedProduct &&
+        typeof matchedProduct.costPrice === 'number' &&
+        Number.isFinite(matchedProduct.costPrice) &&
+        matchedProduct.costPrice > 0
+      ) {
+        orderCost += matchedProduct.costPrice * qty;
+      }
+
+      const prodKey = item.productId || item.name;
+      const existingTop = topProductsMap.get(prodKey);
+      if (existingTop) {
+        existingTop.unitsSold += qty;
+        existingTop.revenue += unitPrice * qty;
+      } else {
+        topProductsMap.set(prodKey, {
+          productId: prodKey,
+          name: item.name,
+          department: matchedProduct?.department ?? storeKey,
+          unitsSold: qty,
+          revenue: unitPrice * qty,
+        });
+      }
+    }
+
+    totalProductCost += orderCost;
+    const orderNetProfit = Math.max(0, realizedTotal - orderCost);
+
+    storeMap[storeKey].ordersCount += 1;
+    storeMap[storeKey].revenue += realizedTotal;
+    storeMap[storeKey].netProfit += orderNetProfit;
+
+    const payKey: 'upi' | 'cod' = ord.paymentMethod === 'cod' ? 'cod' : 'upi';
+    paymentMap[payKey].ordersCount += 1;
+    paymentMap[payKey].revenue += realizedTotal;
 
     const state = getOrderDashboardState(ord);
     if (state === 'pending' || ord.paymentStatus === 'pending_verification') {
@@ -217,10 +459,19 @@ export function computeShopkeeperAnalytics(
   const averageStoreRating =
     totalReviewsCount > 0
       ? Math.round((ratingSum / totalReviewsCount) * 10) / 10
-      : 4.9;
+      : 0;
+
+  const netProfit = Math.max(0, grossRevenue - totalProductCost);
+  const averageOrderValue =
+    activeOrdersCount > 0 ? Math.round(grossRevenue / activeOrdersCount) : 0;
+
+  const topProducts = Array.from(topProductsMap.values())
+    .sort((a, b) => b.revenue - a.revenue || b.unitsSold - a.unitsSold)
+    .slice(0, 6);
 
   return {
     totalOrders: orders.length,
+    activeOrdersCount,
     uniqueCustomersCount: uniquePeople.size,
     pendingVerificationCount,
     processingOrdersCount,
@@ -229,10 +480,19 @@ export function computeShopkeeperAnalytics(
     outForDeliveryCount,
     cancelledOrdersCount,
     grossRevenue,
+    grossOriginalRevenue,
+    totalDiscountsGiven,
+    totalProductCost,
+    netProfit,
+    hasProductCosts,
+    averageOrderValue,
     activeProductsCount,
     outOfStockCount,
     totalReviewsCount,
     averageStoreRating,
+    storeBreakdown: [storeMap.stationery, storeMap.printing, storeMap.gifts],
+    paymentBreakdown: [paymentMap.upi, paymentMap.cod],
+    topProducts,
   };
 }
 
@@ -361,6 +621,31 @@ export function applyOrderShopkeeperAction(
         statusLabel: DEFAULT_STAGE_LABELS[order.statusStep],
       };
     }
+
+    case 'adjust-price': {
+      const check = validatePriceAdjustment(order, action.newTotal);
+      if (!check.valid) {
+        return order;
+      }
+      const nextTaxable = Math.round(check.adjustedTotal / 1.12);
+      const nextGst = Math.max(0, check.adjustedTotal - nextTaxable);
+      const cleanNote = action.note?.trim().slice(0, 160) || undefined;
+      return {
+        ...order,
+        originalTotal: check.originalTotal,
+        total: check.adjustedTotal,
+        shopkeeperDiscountAmount: check.discountAmount,
+        shopkeeperDiscountPercent: check.discountPercent,
+        shopkeeperDiscountNote:
+          check.discountAmount > 0 ? cleanNote ?? order.shopkeeperDiscountNote : undefined,
+        priceAdjustedAt: stamp,
+        gstBreakdown: {
+          taxableValue: nextTaxable,
+          gstRate: order.gstBreakdown?.gstRate ?? 12,
+          gstAmount: nextGst,
+        },
+      };
+    }
   }
 }
 
@@ -414,6 +699,13 @@ export function buildSanitizedProduct(
       : undefined;
   const safeOriginalPrice =
     rawOriginal && rawOriginal > safePrice ? Math.min(900_000, rawOriginal) : undefined;
+
+  const rawCost =
+    input.costPrice !== undefined && Number.isFinite(Number(input.costPrice))
+      ? Math.round(Number(input.costPrice))
+      : existingProduct?.costPrice;
+  const safeCostPrice =
+    rawCost !== undefined && rawCost > 0 ? Math.min(500_000, rawCost) : undefined;
 
   const safeStock = Math.max(0, Math.min(100_000, Math.round(Number(input.stockCount) || 0)));
   const inStock = input.inStock !== undefined ? Boolean(input.inStock) && safeStock > 0 : safeStock > 0;
@@ -495,6 +787,7 @@ export function buildSanitizedProduct(
         : undefined,
     price: safePrice,
     originalPrice: safeOriginalPrice,
+    costPrice: safeCostPrice,
     image: resolvedImage,
     imagePresetKey: presetKey,
     shortDescription: shortDesc,

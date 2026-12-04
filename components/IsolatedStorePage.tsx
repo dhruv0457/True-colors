@@ -395,7 +395,10 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
               Boolean(existing.cancelled) === Boolean(live.cancelled) &&
               (existing.cancellationReason ?? '') === (live.cancellationReason ?? '') &&
               (existing.deliveryPromiseNote ?? '') === (live.deliveryPromiseNote ?? '') &&
-              (existing.confirmedAt ?? '') === (live.confirmedAt ?? '')
+              (existing.confirmedAt ?? '') === (live.confirmedAt ?? '') &&
+              existing.total === live.total &&
+              (existing.shopkeeperDiscountPercent ?? 0) === (live.shopkeeperDiscountPercent ?? 0) &&
+              (existing.shopkeeperDiscountNote ?? '') === (live.shopkeeperDiscountNote ?? '')
             ) {
               return existing;
             }
@@ -411,6 +414,13 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
               cancellationReason: live.cancellationReason,
               confirmedAt: live.confirmedAt,
               deliveryPromiseNote: live.deliveryPromiseNote,
+              total: live.total,
+              originalTotal: live.originalTotal,
+              shopkeeperDiscountAmount: live.shopkeeperDiscountAmount,
+              shopkeeperDiscountPercent: live.shopkeeperDiscountPercent,
+              shopkeeperDiscountNote: live.shopkeeperDiscountNote,
+              priceAdjustedAt: live.priceAdjustedAt,
+              gstBreakdown: live.gstBreakdown ?? existing.gstBreakdown,
             };
           });
           if (!changed) return prev;
@@ -1375,11 +1385,11 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
                   <Calculator className="w-5 h-5 text-[#D9F238] shrink-0 mt-0.5" />
                   <div className="text-xs leading-relaxed">
                     <p className="font-extrabold text-[#D9F238] uppercase tracking-wider">
-                      Smart Bulk Paper Calculator Live
+                      Everyday Stationery &amp; Desk Essentials
                     </p>
                     <p className="mt-1 text-[#F1F5F9]">
-                      Buying 500 vs 2,000+ sheets or notebooks? Open any item to see live
-                      tier drops up to {designConfig.bulkOfferPercent}% off + proper GST billing.
+                      Archival notebooks, fine fountain pens, desk organizers, and A4 sheets —
+                      quality-checked at our Gwalior counter with GST billing.
                     </p>
                   </div>
                 </div>
@@ -1510,7 +1520,7 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
                 { id: 'recommended', label: 'Recommended' },
                 { id: 'new-arrival', label: 'New Arrivals' },
                 ...(storeKey === 'stationery'
-                  ? [{ id: 'bulk' as const, label: 'Bulk Paper & Packs' }]
+                  ? [{ id: 'bulk' as const, label: 'Paper & Packs' }]
                   : []),
                 ...(storeKey === 'gifts'
                   ? [

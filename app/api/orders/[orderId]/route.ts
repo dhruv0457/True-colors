@@ -8,9 +8,10 @@ import {
 } from '@/lib/security';
 import {
   applyOrderShopkeeperAction,
+  validatePriceAdjustment,
   type ShopkeeperOrderAction,
 } from '@/lib/shopkeeper-commerce';
-import { updateServerOrder } from '@/lib/server-order-hub';
+import { getServerOrderById, updateServerOrder } from '@/lib/server-order-hub';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -28,6 +29,7 @@ const VALID_ACTION_TYPES = new Set<ShopkeeperOrderAction['type']>([
   'set-stage',
   'cancel-order',
   'restore-order',
+  'adjust-price',
 ]);
 
 function extractSessionToken(req: NextRequest): string | null {
@@ -100,6 +102,23 @@ export async function PATCH(
         { error: 'Invalid order action.' },
         { status: 400, headers: NO_STORE_HEADERS }
       );
+    }
+
+    if (action.type === 'adjust-price') {
+      const existing = getServerOrderById(orderId);
+      if (!existing) {
+        return NextResponse.json(
+          { error: 'Order not found on server.' },
+          { status: 404, headers: NO_STORE_HEADERS }
+        );
+      }
+      const check = validatePriceAdjustment(existing, Number(action.newTotal));
+      if (!check.valid) {
+        return NextResponse.json(
+          { error: check.error || 'New price cannot exceed original order total.' },
+          { status: 400, headers: NO_STORE_HEADERS }
+        );
+      }
     }
 
     const updated = updateServerOrder(orderId, (prev) =>

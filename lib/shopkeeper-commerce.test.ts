@@ -8,6 +8,7 @@ import {
   getOrderDashboardState,
   recalculateProductRating,
   validatePasscodeInput,
+  validatePriceAdjustment,
 } from './shopkeeper-commerce';
 import type { OrderRecord, Product } from './catalog';
 
@@ -194,3 +195,117 @@ test('filterOrdersByDashboardState classifies Pending, Processing, Confirmed, De
   assert.deepEqual(filterOrdersByDashboardState(list, 'delivered').map((o) => o.orderId), ['O-DELV']);
   assert.deepEqual(filterOrdersByDashboardState(list, 'cancelled').map((o) => o.orderId), ['O-CANC']);
 });
+
+test('validatePriceAdjustment strictly allows lowering price (Y <= X) and blocks raising above originalTotal (Y > X)', () => {
+  const ord = makeOrder({ total: 1000, originalTotal: 1000 });
+
+  const lowered = validatePriceAdjustment(ord, 850);
+  assert.equal(lowered.valid, true);
+  assert.equal(lowered.originalTotal, 1000);
+  assert.equal(lowered.adjustedTotal, 850);
+  assert.equal(lowered.discountAmount, 150);
+  assert.equal(lowered.discountPercent, 15);
+
+  const raised = validatePriceAdjustment(ord, 1050);
+  assert.equal(raised.valid, false);
+  assert.match(raised.error ?? '', /cannot exceed/i);
+
+  const negative = validatePriceAdjustment(ord, -50);
+  assert.equal(negative.valid, false);
+
+  const invalidNum = validatePriceAdjustment(ord, Number.NaN);
+  assert.equal(invalidNum.valid, false);
+
+  // Already discounted from 1000 to 800: cannot raise above original 1000
+  const discountedOrd = makeOrder({ total: 800, originalTotal: 1000 });
+  assert.equal(validatePriceAdjustment(discountedOrd, 1001).valid, false);
+  const reDiscounted = validatePriceAdjustment(discountedOrd, 750);
+  assert.equal(reDiscounted.valid, true);
+  assert.equal(reDiscounted.discountAmount, 250);
+  assert.equal(reDiscounted.discountPercent, 25);
+});
+
+test('applyOrderShopkeeperAction adjust-price locks originalTotal, calculates % OFF & GST, and refuses higher price', () => {
+  const baseOrder = makeOrder({ orderId: 'ORD-DISC', total: 2000 });
+  const fixedNow = new Date('2026-12-01T10:00:00Z');
+
+  // Attempt to raise price above 2000 -> unchanged
+  const rejected = applyOrderShopkeeperAction(
+    baseOrder,
+    { type: 'adjust-price', newTotal: 2500, note: 'Should not apply' },
+    fixedNow
+  );
+  assert.equal(rejected.total, 2000);
+  assert.equal(rejected.shopkeeperDiscountPercent, undefined);
+
+  // Lower price to 1700 (15% OFF)
+  const discounted = applyOrderShopkeeperAction(
+    baseOrder,
+    { type: 'adjust-price', newTotal: 1700, note: 'Phone call loyalty discount' },
+    fixedNow
+  );
+  assert.equal(discounted.originalTotal, 2000);
+  assert.equal(discounted.total, 1700);
+  assert.equal(discounted.shopkeeperDiscountAmount, 300);
+  assert.equal(discounted.shopkeeperDiscountPercent, 15);
+  assert.equal(discounted.shopkeeperDiscountNote, 'Phone call loyalty discount');
+  assert.ok(discounted.priceAdjustedAt);
+  assert.ok(discounted.gstBreakdown);
+  assert.equal(
+    (discounted.gstBreakdown?.taxableValue ?? 0) + (discounted.gstBreakdown?.gstAmount ?? 0),
+    1700
+  );
+
+  // Second attempt trying to raise above original 2000 -> refused
+  const secondRejected = applyOrderShopkeeperAction(
+    discounted,
+    { type: 'adjust-price', newTotal: 2100 },
+    fixedNow
+  );
+  assert.equal(secondRejected.total, 1700);
+  assert.equal(secondRejected.originalTotal, 2000);
+});
+
+test('computeShopkeeperAnalytics starts strictly at 0 with no orders and computes real net profit from costPrice', () => {
+  const zeroProd = makeProduct({ id: 'p-1', price: 500, costPrice: 300, reviews: [] });
+  const emptyMetrics = computeShopkeeperAnalytics([], [zeroProd]);
+  assert.equal(emptyMetrics.grossRevenue, 0);
+  assert.equal(emptyMetrics.netProfit, 0);
+  assert.equal(emptyMetrics.totalDiscountsGiven, 0);
+  assert.equal(emptyMetrics.averageOrderValue, 0);
+  assert.equal(emptyMetrics.averageStoreRating, 0);
+  assert.equal(emptyMetrics.topProducts.length, 0);
+
+  const realOrders: OrderRecord[] = [
+    makeOrder({
+      orderId: 'REAL-1',
+      storeKey: 'stationery',
+      paymentMethod: 'upi',
+      originalTotal: 1000,
+      total: 900,
+      shopkeeperDiscountAmount: 100,
+      shopkeeperDiscountPercent: 10,
+      items: [{ productId: 'p-1', name: 'Test Notebook', variant: 'Std', quantity: 2, unitPrice: 500 }],
+    }),
+    makeOrder({
+      orderId: 'REAL-2-CANC',
+      storeKey: 'gifts',
+      paymentMethod: 'cod',
+      total: 1200,
+      cancelled: true,
+      items: [{ productId: 'p-1', name: 'Test Notebook', variant: 'Std', quantity: 2, unitPrice: 600 }],
+    }),
+  ];
+
+  const metrics = computeShopkeeperAnalytics(realOrders, [zeroProd]);
+  assert.equal(metrics.activeOrdersCount, 1);
+  assert.equal(metrics.grossRevenue, 900);
+  assert.equal(metrics.grossOriginalRevenue, 1000);
+  assert.equal(metrics.totalDiscountsGiven, 100);
+  assert.equal(metrics.totalProductCost, 600); // 2 * 300
+  assert.equal(metrics.netProfit, 300); // 900 - 600
+  assert.equal(metrics.averageOrderValue, 900);
+  assert.equal(metrics.topProducts.length, 1);
+  assert.equal(metrics.topProducts[0].unitsSold, 2);
+});
+

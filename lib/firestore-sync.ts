@@ -83,6 +83,23 @@ function toFirestoreOrderPayload(order: OrderRecord, customerUid: string) {
   if (order.cancelledAt) payload.cancelledAt = clampString(order.cancelledAt, 64);
   if (order.cancellationReason) payload.cancellationReason = clampString(order.cancellationReason, 180);
   if (order.giftNote) payload.giftNote = clampString(order.giftNote, 240);
+  if (typeof order.originalTotal === 'number' && Number.isFinite(order.originalTotal)) {
+    payload.originalTotal = Math.max(0, Math.min(5_000_000, Math.round(order.originalTotal)));
+  } else {
+    payload.originalTotal = payload.total;
+  }
+  if (typeof order.shopkeeperDiscountAmount === 'number' && Number.isFinite(order.shopkeeperDiscountAmount)) {
+    payload.shopkeeperDiscountAmount = Math.max(0, Math.min(5_000_000, Math.round(order.shopkeeperDiscountAmount)));
+  }
+  if (typeof order.shopkeeperDiscountPercent === 'number' && Number.isFinite(order.shopkeeperDiscountPercent)) {
+    payload.shopkeeperDiscountPercent = Math.max(0, Math.min(100, Math.round(order.shopkeeperDiscountPercent * 10) / 10));
+  }
+  if (order.shopkeeperDiscountNote) {
+    payload.shopkeeperDiscountNote = clampString(order.shopkeeperDiscountNote, 180);
+  }
+  if (order.priceAdjustedAt) {
+    payload.priceAdjustedAt = clampString(order.priceAdjustedAt, 64);
+  }
 
   return payload;
 }
@@ -115,6 +132,15 @@ function fromFirestoreOrderDoc(data: DocumentData): OrderRecord | null {
     discount: Number(data.discount) || 0,
     shipping: Number(data.shipping) || 0,
     total: Number(data.total) || 0,
+    originalTotal: typeof data.originalTotal === 'number' ? data.originalTotal : undefined,
+    shopkeeperDiscountAmount:
+      typeof data.shopkeeperDiscountAmount === 'number' ? data.shopkeeperDiscountAmount : undefined,
+    shopkeeperDiscountPercent:
+      typeof data.shopkeeperDiscountPercent === 'number' ? data.shopkeeperDiscountPercent : undefined,
+    shopkeeperDiscountNote:
+      typeof data.shopkeeperDiscountNote === 'string' ? data.shopkeeperDiscountNote : undefined,
+    priceAdjustedAt:
+      typeof data.priceAdjustedAt === 'string' ? data.priceAdjustedAt : undefined,
     customer: {
       fullName: typeof data.customerName === 'string' ? data.customerName : 'Customer',
       phone: typeof data.customerPhone === 'string' ? data.customerPhone : '',
@@ -181,6 +207,24 @@ export async function syncOrderUpdateToFirestore(order: OrderRecord): Promise<bo
   }
   if (order.cancellationReason !== undefined) {
     patch.cancellationReason = clampString(order.cancellationReason, 180);
+  }
+  if (typeof order.total === 'number' && Number.isFinite(order.total)) {
+    patch.total = Math.max(0, Math.min(5_000_000, Math.round(order.total)));
+  }
+  if (typeof order.originalTotal === 'number' && Number.isFinite(order.originalTotal)) {
+    patch.originalTotal = Math.max(0, Math.min(5_000_000, Math.round(order.originalTotal)));
+  }
+  if (typeof order.shopkeeperDiscountAmount === 'number' && Number.isFinite(order.shopkeeperDiscountAmount)) {
+    patch.shopkeeperDiscountAmount = Math.max(0, Math.min(5_000_000, Math.round(order.shopkeeperDiscountAmount)));
+  }
+  if (typeof order.shopkeeperDiscountPercent === 'number' && Number.isFinite(order.shopkeeperDiscountPercent)) {
+    patch.shopkeeperDiscountPercent = Math.max(0, Math.min(100, Math.round(order.shopkeeperDiscountPercent * 10) / 10));
+  }
+  if (order.shopkeeperDiscountNote !== undefined) {
+    patch.shopkeeperDiscountNote = clampString(order.shopkeeperDiscountNote, 180);
+  }
+  if (order.priceAdjustedAt !== undefined) {
+    patch.priceAdjustedAt = clampString(order.priceAdjustedAt, 64);
   }
 
   try {

@@ -210,8 +210,8 @@ export default function AccountOrdersView({
               No {storeName} orders yet
             </h3>
             <p className="mt-2 text-sm text-[#475569] max-w-[46ch] mx-auto leading-relaxed">
-              Once you complete a checkout in True Colors {storeName}, your receipts, bulk
-              GST details, and live 4-stage timeline will appear here automatically.
+              Once you complete a checkout in True Colors {storeName}, your receipts, GST
+              invoice details, and live 4-stage timeline will appear here automatically.
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <button
@@ -442,15 +442,47 @@ export default function AccountOrdersView({
                       </div>
 
                       <div className="flex sm:flex-col items-baseline sm:items-end justify-between gap-1 shrink-0">
-                        <span className="font-mono text-base font-bold text-[#111827] tabular-nums">
-                          {formatINR(order.total)}
-                        </span>
+                        {order.shopkeeperDiscountPercent && order.shopkeeperDiscountPercent > 0 && order.originalTotal ? (
+                          <div className="flex items-baseline gap-2 flex-wrap sm:justify-end">
+                            <span className="font-mono text-xs text-[#64748B] line-through tabular-nums">
+                              {formatINR(order.originalTotal)}
+                            </span>
+                            <span className="font-mono text-base font-extrabold text-[#0F766E] tabular-nums">
+                              {formatINR(order.total)}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-[#D1FAE5] text-[#065F46] border border-[#059669] text-[10px] font-mono font-extrabold">
+                              {order.shopkeeperDiscountPercent}% OFF
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="font-mono text-base font-bold text-[#111827] tabular-nums">
+                            {formatINR(order.total)}
+                          </span>
+                        )}
                         <span className="text-xs text-[#475569] tabular-nums">
                           {itemCount} {itemCount === 1 ? 'item' : 'items'} ·{' '}
                           {order.cancelled ? 'Cancelled' : `Est. ${order.estimatedDelivery}`}
                         </span>
                       </div>
                     </div>
+
+                    {order.shopkeeperDiscountPercent && order.shopkeeperDiscountPercent > 0 && (
+                      <div className="px-5 py-2.5 bg-[#ECFDF5] border-b border-[#10B981]/40 flex flex-wrap items-center justify-between gap-2 text-xs text-[#065F46]">
+                        <p className="font-extrabold">
+                          Shopkeeper Special Discount Applied: {order.shopkeeperDiscountPercent}% OFF (You saved{' '}
+                          {formatINR(
+                            order.shopkeeperDiscountAmount ??
+                              Math.max(0, (order.originalTotal ?? order.total) - order.total)
+                          )}
+                          )
+                        </p>
+                        {order.shopkeeperDiscountNote && (
+                          <span className="font-medium italic">
+                            &ldquo;{order.shopkeeperDiscountNote}&rdquo;
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {/* Visual Order Progression Timeline or Cancellation Notice */}
                     <div className="px-5 py-5 bg-white border-b border-[#E2E8F0]">
@@ -543,9 +575,20 @@ export default function AccountOrdersView({
                             </p>
                             {order.discount > 0 && (
                               <p className="text-[#0F766E] font-medium">
-                                Discount:{' '}
+                                Promo Discount:{' '}
                                 <span className="font-mono tabular-nums">
                                   -{formatINR(order.discount)}
+                                </span>
+                              </p>
+                            )}
+                            {order.shopkeeperDiscountPercent && order.shopkeeperDiscountPercent > 0 && (
+                              <p className="text-[#065F46] font-bold">
+                                Shopkeeper Discount ({order.shopkeeperDiscountPercent}% OFF):{' '}
+                                <span className="font-mono tabular-nums">
+                                  -{formatINR(
+                                    order.shopkeeperDiscountAmount ??
+                                      Math.max(0, (order.originalTotal ?? order.total) - order.total)
+                                  )}
                                 </span>
                               </p>
                             )}

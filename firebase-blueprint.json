@@ -94,6 +94,23 @@
         "total": {
           "type": "number"
         },
+        "originalTotal": {
+          "type": "number"
+        },
+        "shopkeeperDiscountAmount": {
+          "type": "number"
+        },
+        "shopkeeperDiscountPercent": {
+          "type": "number"
+        },
+        "shopkeeperDiscountNote": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "priceAdjustedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
         "customerName": {
           "type": "string",
           "minLength": 1,
@@ -190,6 +207,9 @@
           "type": "number"
         },
         "originalPrice": {
+          "type": "number"
+        },
+        "costPrice": {
           "type": "number"
         },
         "stockCount": {

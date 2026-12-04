@@ -22,8 +22,6 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ORDER_STAGES,
-  SAMPLE_DEMO_ORDER,
-  SAMPLE_TRACKER_ORDERS,
   STORE_THEMES,
   formatINR,
   type Department,
@@ -112,8 +110,8 @@ function OrderTrackerContent({
     new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
   );
 
-  // Combine live orders across all 3 stores + server-synced tracking updates + sample demo orders
-  const { realOrders, allTrackableOrders } = useMemo(() => {
+  // Combine real orders across all 3 stores + server-synced live tracking updates (zero sample/demo orders)
+  const realOrders = useMemo(() => {
     const mergedReal: OrderRecord[] = [];
     const seen = new Set<string>();
 
@@ -136,6 +134,13 @@ function OrderTrackerContent({
                 cancelled: serverFresh.cancelled,
                 cancelledAt: serverFresh.cancelledAt,
                 cancellationReason: serverFresh.cancellationReason,
+                total: serverFresh.total,
+                originalTotal: serverFresh.originalTotal,
+                shopkeeperDiscountAmount: serverFresh.shopkeeperDiscountAmount,
+                shopkeeperDiscountPercent: serverFresh.shopkeeperDiscountPercent,
+                shopkeeperDiscountNote: serverFresh.shopkeeperDiscountNote,
+                priceAdjustedAt: serverFresh.priceAdjustedAt,
+                gstBreakdown: serverFresh.gstBreakdown ?? ord.gstBreakdown,
               }
             : {}),
           storeKey: ord.storeKey ?? 'stationery',
@@ -150,15 +155,7 @@ function OrderTrackerContent({
       }
     }
 
-    const combined: OrderRecord[] = [...mergedReal];
-    for (const demo of SAMPLE_TRACKER_ORDERS) {
-      if (!seen.has(demo.orderId)) {
-        seen.add(demo.orderId);
-        combined.push(demo);
-      }
-    }
-
-    return { realOrders: mergedReal, allTrackableOrders: combined };
+    return mergedReal;
   }, [propOrders, liveAllStoreOrders, serverTrackedOrders]);
 
   // Filter orders matched to the signed-in profile (or all real orders in this browser)
@@ -179,7 +176,7 @@ function OrderTrackerContent({
 
   const initialSelected = useMemo(() => {
     if (initialOrderId) {
-      const exact = allTrackableOrders.find(
+      const exact = realOrders.find(
         (o) => o.orderId.toUpperCase() === initialOrderId.trim().toUpperCase()
       );
       if (exact) return exact.orderId;
@@ -187,11 +184,9 @@ function OrderTrackerContent({
     if (defaultDepartment !== 'all') {
       const deptReal = profileOrders.find((o) => o.storeKey === defaultDepartment);
       if (deptReal) return deptReal.orderId;
-      const deptDemo = allTrackableOrders.find((o) => o.storeKey === defaultDepartment);
-      if (deptDemo) return deptDemo.orderId;
     }
-    return profileOrders[0]?.orderId ?? SAMPLE_DEMO_ORDER.orderId;
-  }, [initialOrderId, defaultDepartment, profileOrders, allTrackableOrders]);
+    return profileOrders[0]?.orderId ?? '';
+  }, [initialOrderId, defaultDepartment, profileOrders, realOrders]);
 
   const [selectedOrderId, setSelectedOrderId] = useState<string>(initialSelected);
 
@@ -261,18 +256,15 @@ function OrderTrackerContent({
   };
 
   const quickPickOrders = useMemo(() => {
-    const base = profileOrders.length > 0 ? profileOrders : SAMPLE_TRACKER_ORDERS;
-    if (deptFilter === 'all') return base;
-    const filtered = base.filter((o) => (o.storeKey ?? 'stationery') === deptFilter);
-    return filtered.length > 0
-      ? filtered
-      : allTrackableOrders.filter((o) => (o.storeKey ?? 'stationery') === deptFilter);
-  }, [profileOrders, deptFilter, allTrackableOrders]);
+    if (deptFilter === 'all') return profileOrders;
+    return profileOrders.filter((o) => (o.storeKey ?? 'stationery') === deptFilter);
+  }, [profileOrders, deptFilter]);
 
   const activeOrder =
-    allTrackableOrders.find((o) => o.orderId === selectedOrderId) ??
+    realOrders.find((o) => o.orderId === selectedOrderId) ??
     quickPickOrders[0] ??
-    allTrackableOrders[0];
+    realOrders[0] ??
+    null;
 
   const activeDept: Department = activeOrder?.storeKey ?? 'stationery';
   const activeStoreTheme = STORE_THEMES[activeDept];
@@ -281,13 +273,10 @@ function OrderTrackerContent({
     title: s.shortLabel,
     subtitle: s.statusLabel,
   }));
-  const isDemoOrder = !realOrders.some((o) => o.orderId === activeOrder?.orderId);
 
-  // Subscribe to real-time SSE status/ETA updates from /shopkeeper for the active real order
+  // Subscribe to real-time SSE status/ETA/price updates from /shopkeeper for the active real order
   useEffect(() => {
     if (!activeOrder?.orderId) return;
-    const isBuiltInSample = SAMPLE_TRACKER_ORDERS.some((s) => s.orderId === activeOrder.orderId);
-    if (isBuiltInSample) return;
 
     const closeStream = openCustomerOrderTrackStream(activeOrder.orderId, (fresh) => {
       setServerTrackedOrders((prev) => ({ ...prev, [fresh.orderId]: fresh }));
@@ -309,7 +298,7 @@ function OrderTrackerContent({
     // Re-read latest from storage + check cross-browser server tracking API
     const freshReal = readAllStoresOrders();
     setLiveAllStoreOrders(freshReal);
-    const searchPool = [...freshReal, ...allTrackableOrders];
+    const searchPool = [...freshReal, ...realOrders];
 
     const exact = searchPool.find((o) => o.orderId.toUpperCase() === cleaned);
     const partial =
@@ -341,7 +330,7 @@ function OrderTrackerContent({
       );
     } else {
       setLookupError(
-        `No order found for "${cleaned}". Try one of your placed order IDs or sample IDs: TC-ST-2026 (Stationery), TC-PR-2026 (Print), or TC-2026-8419 (Gifts).`
+        `No order found for "${cleaned}". Please check your Order ID from your checkout confirmation receipt.`
       );
     }
   };
@@ -359,12 +348,11 @@ function OrderTrackerContent({
   };
 
   const deptCounts = useMemo(() => {
-    const source = profileOrders.length > 0 ? profileOrders : SAMPLE_TRACKER_ORDERS;
     return {
-      all: source.length,
-      stationery: source.filter((o) => (o.storeKey ?? 'stationery') === 'stationery').length,
-      printing: source.filter((o) => o.storeKey === 'printing').length,
-      gifts: source.filter((o) => o.storeKey === 'gifts').length,
+      all: profileOrders.length,
+      stationery: profileOrders.filter((o) => (o.storeKey ?? 'stationery') === 'stationery').length,
+      printing: profileOrders.filter((o) => o.storeKey === 'printing').length,
+      gifts: profileOrders.filter((o) => o.storeKey === 'gifts').length,
     };
   }, [profileOrders]);
 
@@ -498,7 +486,7 @@ function OrderTrackerContent({
                   setQuery(e.target.value);
                   if (lookupError) setLookupError('');
                 }}
-                placeholder="Enter Order ID (e.g. TC-ST-2026, TC-PR-2026)"
+                placeholder="Enter your Order ID (e.g. TC-STN-1234)"
                 aria-label="Enter your True Colors Order ID"
                 className="w-full pl-10 pr-4 py-2.5 text-sm font-mono bg-white border-2 border-[#111827] rounded-full text-[#111827] placeholder:font-sans placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
               />
@@ -521,79 +509,89 @@ function OrderTrackerContent({
           )}
 
           {/* Department Filter Tabs + Quick-Select Order IDs */}
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
-                {(
-                  [
-                    { id: 'all', label: `All Stores (${deptCounts.all})` },
-                    { id: 'stationery', label: `Stationery (${deptCounts.stationery})` },
-                    { id: 'printing', label: `Print Studio (${deptCounts.printing})` },
-                    { id: 'gifts', label: `Gifts (${deptCounts.gifts})` },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      setDeptFilter(tab.id);
-                      setLookupError('');
-                    }}
-                    className={`px-3 py-1.5 text-[11px] font-bold rounded-full border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      deptFilter === tab.id
-                        ? 'bg-[#172554] text-[#D9F238] border-[#111827]'
-                        : 'bg-white text-[#111827] border-[#CBD5E1] hover:border-[#111827]'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              <span className="text-[11px] font-semibold text-[#4B5563]">
-                {profileOrders.length > 0
-                  ? 'Your placed orders'
-                  : 'Sample IDs (try clicking any)'}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-              {quickPickOrders.map((ord) => {
-                const ordDept: Department = ord.storeKey ?? 'stationery';
-                const ordTheme = STORE_THEMES[ordDept];
-                const isActive = activeOrder?.orderId === ord.orderId;
-                return (
-                  <button
-                    key={ord.orderId}
-                    type="button"
-                    onClick={() => {
-                      setSelectedOrderId(ord.orderId);
-                      setQuery(ord.orderId);
-                      setLookupError('');
-                    }}
-                    className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs font-mono font-bold rounded-full border-2 border-[#111827] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      isActive
-                        ? 'text-white shadow-[2px_2px_0px_#111827]'
-                        : 'bg-white text-[#111827] hover:bg-[#D9F238]'
-                    }`}
-                    style={isActive ? { backgroundColor: ordTheme.accentHex } : undefined}
-                  >
-                    <span>#{ord.orderId}</span>
-                    <span
-                      className={`text-[10px] font-sans font-bold ${
-                        isActive ? 'text-white/90' : 'text-[#4B5563]'
+          {profileOrders.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
+                  {(
+                    [
+                      { id: 'all', label: `All Stores (${deptCounts.all})` },
+                      { id: 'stationery', label: `Stationery (${deptCounts.stationery})` },
+                      { id: 'printing', label: `Print Studio (${deptCounts.printing})` },
+                      { id: 'gifts', label: `Gifts (${deptCounts.gifts})` },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setDeptFilter(tab.id);
+                        setLookupError('');
+                      }}
+                      className={`px-3 py-1.5 text-[11px] font-bold rounded-full border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        deptFilter === tab.id
+                          ? 'bg-[#172554] text-[#D9F238] border-[#111827]'
+                          : 'bg-white text-[#111827] border-[#CBD5E1] hover:border-[#111827]'
                       }`}
                     >
-                      {ordTheme.shortName.replace(' Store', '')}
-                    </span>
-                  </button>
-                );
-              })}
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <span className="text-[11px] font-semibold text-[#4B5563]">
+                  Your placed orders
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                {quickPickOrders.map((ord) => {
+                  const ordDept: Department = ord.storeKey ?? 'stationery';
+                  const ordTheme = STORE_THEMES[ordDept];
+                  const isActive = activeOrder?.orderId === ord.orderId;
+                  return (
+                    <button
+                      key={ord.orderId}
+                      type="button"
+                      onClick={() => {
+                        setSelectedOrderId(ord.orderId);
+                        setQuery(ord.orderId);
+                        setLookupError('');
+                      }}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs font-mono font-bold rounded-full border-2 border-[#111827] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        isActive
+                          ? 'text-white shadow-[2px_2px_0px_#111827]'
+                          : 'bg-white text-[#111827] hover:bg-[#D9F238]'
+                      }`}
+                      style={isActive ? { backgroundColor: ordTheme.accentHex } : undefined}
+                    >
+                      <span>#{ord.orderId}</span>
+                      <span
+                        className={`text-[10px] font-sans font-bold ${
+                          isActive ? 'text-white/90' : 'text-[#4B5563]'
+                        }`}
+                      >
+                        {ordTheme.shortName.replace(' Store', '')}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Active Order Fulfillment & Shipping Card */}
-          {activeOrder && (
+          {!activeOrder ? (
+            <div className="bg-white border-2 border-[#111827] rounded-2xl p-8 text-center shadow-[4px_4px_0px_#111827] space-y-2.5">
+              <Package className="w-10 h-10 mx-auto text-[#64748B]" />
+              <h3 className="font-display text-lg font-extrabold text-[#111827]">
+                No orders tracked yet
+              </h3>
+              <p className="text-xs sm:text-sm text-[#4B5563] max-w-md mx-auto">
+                Enter your Order ID above to track your shipment live, or place an order in Stationery, Print Studio, or Gifts to see real-time fulfillment updates here.
+              </p>
+            </div>
+          ) : (
             <div className="bg-white border-2 border-[#111827] rounded-2xl shadow-[5px_5px_0px_#111827] overflow-hidden">
               {/* Store Accent Header Strip */}
               <div
@@ -603,11 +601,6 @@ function OrderTrackerContent({
                 <div className="flex items-center gap-2 text-xs font-bold">
                   <DepartmentIcon dept={activeDept} className="w-4 h-4 shrink-0" />
                   <span>{activeStoreTheme.name}</span>
-                  {isDemoOrder && (
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-white/80">
-                      · Sample Preview
-                    </span>
-                  )}
                 </div>
 
                 <div className="flex items-center gap-3 text-xs">
@@ -799,9 +792,38 @@ function OrderTrackerContent({
                     <p className="font-bold uppercase tracking-wider text-[#111827]">
                       Payment &amp; GST Summary
                     </p>
-                    <p className="font-mono text-lg font-extrabold text-[#111827] tabular-nums">
-                      {formatINR(activeOrder.total)}
-                    </p>
+                    {activeOrder.shopkeeperDiscountPercent && activeOrder.shopkeeperDiscountPercent > 0 && activeOrder.originalTotal ? (
+                      <div className="space-y-1">
+                        <div className="flex items-baseline sm:justify-end gap-2">
+                          <span className="font-mono text-xs text-[#64748B] line-through tabular-nums">
+                            {formatINR(activeOrder.originalTotal)}
+                          </span>
+                          <span className="font-mono text-lg font-extrabold text-[#0F766E] tabular-nums">
+                            {formatINR(activeOrder.total)}
+                          </span>
+                        </div>
+                        <p
+                          data-testid="tracker-shopkeeper-discount"
+                          className="inline-block px-2.5 py-1 rounded-lg bg-[#ECFDF5] border border-[#059669] text-[11px] font-extrabold text-[#065F46]"
+                        >
+                          Shopkeeper Discount: {activeOrder.shopkeeperDiscountPercent}% OFF (You saved{' '}
+                          {formatINR(
+                            activeOrder.shopkeeperDiscountAmount ??
+                              Math.max(0, activeOrder.originalTotal - activeOrder.total)
+                          )}
+                          )
+                        </p>
+                        {activeOrder.shopkeeperDiscountNote && (
+                          <p className="text-[11px] italic text-[#065F46]">
+                            &ldquo;{activeOrder.shopkeeperDiscountNote}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="font-mono text-lg font-extrabold text-[#111827] tabular-nums">
+                        {formatINR(activeOrder.total)}
+                      </p>
+                    )}
                     <p>
                       {activeOrder.paymentMethod === 'cod'
                         ? 'Cash on Delivery (COD)'

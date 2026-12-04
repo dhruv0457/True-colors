@@ -1,0 +1,292 @@
+Integrate voice thing like I can say and search from that like the search bar integrate that voice over like I can speak and this whole thing happened
+Gemini 4 Neon
+Ran for 19m 18s
+
+Action history
+Here are key actions taken for the app:
+
+Built
+Used browser, took 5 screenshots
+
+
+
+
+
+Voice search and spoken voice-over feedback are now integrated into every search bar across the landing page and the Stationery, Print Studio, and Gifts stores, along with a quick-access Voice Search button (or Alt+V). You can speak naturally to search products, apply price or best-seller filters, switch stores, add items to your cart, or open order tracking, and the built-in voice-over reads back each action with a quick toggle to mute or replay it. Note that live microphone capture requires allowing microphone permission in a browser that supports the Web Speech API (such as Chrome, Edge, or Safari), with instant tap-to-run commands and a typed command fallback available otherwise.
+Here I click the mic button and then there's this popup in the voice search that is hovering up. I don't want that thing in my thing. Just do one thing: make a simple thing.
+I press the button and it is like there, vibrating, with all these things happening. What I say is all printed there and from smart search it found out. If I also tell that "mujhe ₹500 ke pages chahiye," it would understand what I am trying to ask.
+If I just ask I want a thing that can compile all my pages into one stack just by pinching once. I don't know about the name. That's Kepler so it would understand all that thing, a very advanced thing. I want this.
+Gemini 4 Neon
+Ran for 19m 3s
+
+Action history
+Here are key actions taken for the app:
+
+Installed 1 package
+Built
+Used browser, took 3 screenshots
+
+
+
+The hovering voice popup and floating voice button have been removed, leaving a purely inline experience inside the search bars where tapping the mic vibrates in place with a live wave animation, prints your speech directly into the input, and speaks results back. Smart Search is wired to understand Hindi/Hinglish budget queries (like "mujhe ₹500 ke pages chahiye") as well as descriptive "forgot the name" requests (like describing a stapler) and show inline matched products or closest alternatives. Note that live Smart Search requires GEMINI_API_KEY to be set in Settings > Secrets, so I could not verify live AI responses in this preview environment without the key configured.
+Now one more feature: the designing part. Make it like an interactive website.
+/Shopkeeper: Shopkeeper gets in and he sees the complete website, everything on the website. One thing that is there for the shopkeeper is that there's one section as Design. When he presses the button he enters a full-screen mode and then he sees the complete website with all the text selected. Things: he can write by keyboard, write all, and I want to change the name to Stationary Customer.
+That's how I pick the pointer to that line onto a virtual website, complete figure, and put it there, name type, and then do all the things. I can browse, I can use it, and complete things. I do it and also I drag one button to the other side and do more things into that. Then what would happen is that that's what designing a website and all of the things editing is all about. Remove every other thing from the shopkeeper side, and this thing, this feature, I want in it.
+Gemini 4 Neon
+Ran for 44m 2s
+
+Action history
+Here are key actions taken for the app:
+
+Built
+Used browser
+The /shopkeeper portal has been simplified to focus solely on your interactive website view and full-screen Design mode—removing all other backoffice tabs and clutter. Pressing Design opens the complete website full-screen with every editable text block highlighted so you can point, click any line or button, and type directly with your keyboard (such as renaming a button to "Stationary Customer"), drag buttons or elements anywhere on the page, adjust colors/typography/visibility, or toggle Browse mode to use the site normally. All saved changes apply automatically to your live public website across Home, Stationery, Print Studio, and Gifts.
+Extend the visual website designer so that when a shopkeeper selects an element (like a button or container), they can also drag its edges to resize it, updating the corresponding CSS width/height values in the design state.
+Gemini 4 Neon
+Ran for 0s
+Quota limits exceeded
+Implement interactive resize handles on the edges of selected elements in the Visual Website Designer, ensuring that dragging them updates the element's width and height in the design state.
+Gemini 4 Neon
+Ran for 53m 27s
+
+Action history
+Here are key actions taken for the app:
+
+Built
+Used browser
+The request timed out. Please try again.
+On that speech search feature you select "Search or speak English/Hinglish." That's not the way: "Search or speak English, Hindi," not Hinglish. Or remove this "English or Hinglish" word and also "Hindi."
+2, 3 more things:
+Into that application make it secure, fix all of the bugs, and make it much faster.
+Do 2, 3, or more things.
+For the shopkeeper side (/shopkeeper), what I see is that what I generate generally goes to a thing where it first asks me for a barcode. Fix that barcode. At every site I go to, it is asking me to enter this whole thing. That's not the duty. It should be fixed and not only the passcode. The passcode should be any word, like I put alphabet, small and big letters, hyphens, and any symbol that can be used in a barcode. This is the one thing.
+Second thing: make sections into it.
+A design thing: when you enter the design thing into /shopkeeper, you get into this complete website edit mode so that we can go.
+All other things:
+addition of goods and many things, like these products
+changing the price tag
+adding to my things, like having customer reviews
+having how many persons ordered
+verification, confirmation, and canceling of their order if it is relevant
+I can say how much time they can deliver to it
+I can say the time for them for delivery, as I can confirm it
+Most of the things I can do are what an e-commerce store can do. That's what it is. Make it from this link, this light feature.
+Gemini 4 Neon
+Ran for 51m 21s
+
+Action history
+Here are key actions taken for the app:
+
+The request timed out. Please try again.
+Create a new section within the /shopkeeper page that displays a dashboard of all customer orders, allowing the shopkeeper to filter by 'Pending', 'Confirmed', 'Processing', and 'Delivered' states. Implement action buttons for each order in the /shopkeeper dashboard that allow the shopkeeper to 'Confirm' or 'Cancel' an order, and update the estimated delivery time for the customer.
+Gemini 4 Neon
+Canceled
+The task was canceled.
+continue all previous task Create a new section within the /shopkeeper page that displays a dashboard of all customer orders, allowing the shopkeeper to filter by 'Pending', 'Confirmed', 'Processing', and 'Delivered' states. Implement action buttons for each order in the /shopkeeper dashboard that allow the shopkeeper to 'Confirm' or 'Cancel' an order, and update the estimated delivery time for the customer. On that speech search feature you select "Search or speak English/Hinglish." That's not the way: "Search or speak English, Hindi," not Hinglish. Or remove this "English or Hinglish" word and also "Hindi."
+2, 3 more things:
+Into that application make it secure, fix all of the bugs, and make it much faster.
+Do 2, 3, or more things.
+For the shopkeeper side (/shopkeeper), what I see is that what I generate generally goes to a thing where it first asks me for a barcode. Fix that barcode. At every site I go to, it is asking me to enter this whole thing. That's not the duty. It should be fixed and not only the passcode. The passcode should be any word, like I put alphabet, small and big letters, hyphens, and any symbol that can be used in a barcode. This is the one thing.
+Second thing: make sections into it.
+A design thing: when you enter the design thing into /shopkeeper, you get into this complete website edit mode so that we can go.
+All other things:
+addition of goods and many things, like these products
+changing the price tag
+adding to my things, like having customer reviews
+having how many persons ordered
+verification, confirmation, and canceling of their order if it is relevant
+I can say how much time they can deliver to it
+I can say the time for them for delivery, as I can confirm it
+Most of the things I can do are what an e-commerce store can do. That's what it is. Make it from this link, this light feature.
+Gemini 4 Neon
+Ran for 38m 1s
+
+Action history
+Here are key actions taken for the app:
+
+Failed to build
+The request timed out. Please try again.
+There was an unexpected error. Finish what you were doing.
+Gemini 4 Neon
+Ran for 42m 45s
+
+Action history
+Here are key actions taken for the app:
+
+Built
+Used browser
+The search copy, /shopkeeper sign-in flow, e-commerce management sections, and performance/security upgrades are all in place and verified.
+Clean Voice Search & Faster Performance: Removed "English", "Hinglish", and "Hindi" labels from all search bars and voice prompts while keeping multilingual voice understanding active behind the scenes, added response caching on smart search, lazy-loaded heavy shopkeeper tools, and eliminated idle DOM observation overhead on public storefront pages.
+Fixed /shopkeeper Passcode & Persistent Session: Passcodes now accept any word with uppercase/lowercase letters, numbers, hyphens, spaces, and symbols (with a show/hide toggle), and signing in keeps your session unlocked for 8 hours across reloads and site navigation until you click Lock.
+Full /shopkeeper Hub + Full-Screen Design Mode: Organized /shopkeeper into Orders (filter by Pending, Processing, Confirmed, Delivered, and Cancelled; see unique persons ordered; verify payment, confirm or cancel orders with reasons, and set custom delivery times for customers), Products & Pricing (add products and edit price tags, MRP, and stock inline), Reviews (publish or moderate customer reviews), Store & Delivery settings, and the Design button for full-screen visual website editing.
+Verified safeguards:
+Shopkeeper sessions use signed HttpOnly server cookies with same-origin, CSRF, and rate-limit checks, and passcodes are hashed with scrypt on the server (or validated against SHOPKEEPER_PASSCODE if set in Settings → Secrets).
+API keys stay exclusively on the server, smart search enforces rate and payload limits without exposing raw internal errors, and order CSV exports neutralize spreadsheet formulas.
+Product image uploads, order updates on encrypted storage, and visual edits are strictly validated before saving.
+Update the shopkeeper authentication logic in the shopkeeper portal to accept alphanumeric strings, including symbols and mixed-case letters, for the shopkeeper passcode instead of restricting it.
+Gemini 4 Neon
+Ran for 9m 30s
+
+Action history
+Here are key actions taken for the app:
+
+Built
+Used browser
+The shopkeeper portal authentication now accepts full alphanumeric passcodes including uppercase and lowercase letters, numbers, hyphens, spaces, and symbols across setup, sign-in, and passcode updates. Mobile and desktop inputs disable auto-capitalization and autocorrect so exact mixed-case and symbol passcodes work consistently.
+Security safeguards verified:
+Passcodes are verified on the server with case-sensitive, salted hashing and constant-time comparison rather than exposing or storing plain-text credentials in the browser.
+Active shopkeeper sessions stay signed in across navigation using signed, server-verified session cookies with rate limiting and origin checks on authentication requests.
+Check the system but when I order from one browser and see from the browser to the shopkeeper, I didn't get any order. Also it is slow. It is very efficient in load balancing. No matter how 10,000 people or lakh people are attending, the site will not crash. The site will continue to be working very fine, very very fast.
+If I am going to do one thing, I don't want a static site like this. I order from one side and you don't have to just reload the page to see the order list. It just reappeared on that screen of the shopkeeper if it was opened previously before the order. That's what I want, or more system things to be the best one. Don't want to reload. It just popped up right away.
+Gemini 4 Neon
+Ran for 8m 39s
+
+Action history
+To sync orders across different browsers and devices in real time without page reloads—and handle high concurrent traffic smoothly—let's connect a cloud database using Firebase. Please approve the Firebase setup prompt so I can provision the database, enable live order streaming to /shopkeeper, and optimize the site's speed.
+Firebase terms accepted, continue setting up database.
+Gemini 4 Neon
+Canceled
+
+Action history
+Here are key actions taken for the app:
+
+Installed 2 packages
+Built
+Used browser, took 2 screenshots
+
+
+The request timed out. Please try again.
+There was an unexpected error. Finish what you were doing.
+Gemini 4 Neon
+Ran for 8m 11s
+
+Action history
+Here are key actions taken for the app:
+
+Built
+Used browser, took 1 screenshot
+
+Cross-browser real-time order syncing is now live: whenever a customer places an order in any browser, it pops straight onto your open /shopkeeper screen automatically (with a live alert banner and optional sound chime) without needing to reload, and your confirmations, cancellations, or delivery-time updates push live back to the customer's orders view too. Your storefront data is also edge-cached and optimized with Cloud Firestore and paginated order rendering so high traffic stays fast and responsive.
+Key security safeguards built in:
+Only your verified shopkeeper session can view full customer order details or confirm, cancel, and update delivery times.
+Public order tracking automatically hides customer phone numbers, full street addresses, and payment proofs.
+Server-side validation recalculates order totals, enforces rate limits against spam, and checks signed session tokens on every write.
+Before sharing the store broadly, please take a moment to review and further harden your Firebase database access rules in the Firebase console to make sure they match your production needs.
+Just check the complete thing, and I'm going to sell this to a client from an Indian tier 2 city. Just let me know about the complete price breakdown. How much should I take from him? Also made a simple very empty folder and wrote every feature, every characteristic, everything into it, into the code base give a detailed price breakdown in the chat and make the complete MD file so that I can give it to other chat models to find the estimated price. Don't write any price estimation in that MD file.
+Gemini 4 Neon
+Ran for 0s
+Quota limits exceeded
+continue
+Gemini 4 Neon
+Ran for 0s
+Quota limits exceeded
+Just check the complete thing, and I'm going to sell this to a client from an Indian tier 2 city. Just let me know about the complete price breakdown. How much should I take from him? Also made a simple very empty folder and wrote every feature, every characteristic, everything into it, into the code base give a detailed price breakdown in the chat and make the complete MD file so that I can give it to other chat models to find the estimated price. Don't write any price estimation in that MD file.
+Gemini 4 Hydrogen
+Ran for 1m 45s
+
+Action history
+Here are key actions taken for the app:
+
+I have audited the entire codebase (~26,877 lines of TypeScript/TSX across 73 modules, 9 API endpoints, Cloud Firestore rules/schema, and 35 automated unit tests) and created a clean folder containing only the complete, pricing-free technical specification Markdown file you can paste into any other AI model:
+/project-overview/APPLICATION_SPECIFICATION.md — covers every route, storefront capability, AI voice search feature, Direct UPI flow, shopkeeper hub, visual website designer, real-time SSE + Firestore backend, performance caching, and security layer, with zero price estimates inside.
+Complete Price Breakdown for an Indian Tier-2 City Client
+If an established Indian agency built this exact custom system from scratch (no Shopify/WooCommerce templates, zero recurring Shopify/gateway commissions), its market development cost is ₹1,65,000 – ₹2,40,000. However, for a Tier-2 city retail/print/stationery business owner, quoting ₹2L+ upfront often stalls the deal—so here is the honest module-by-module valuation alongside the realistic selling price you should charge.
+1. Module-by-Module Breakdown (INR)
+Module	What the Client Gets	Realistic Tier-2 Quote	Agency Benchmark
+1. Multi-Storefront & Brand UI (/, /stationery, /print, /gifts)	1 flagship site + 3 independent department stores with isolated carts/orders, unified login, promo hoardings, bulk paper slab calculator, GST split, SEO & sitemap	₹25,000	₹40,000
+2. Live Custom Print Studio	Interactive product customizer (T-shirt, mug, tote, pen, notebook, cards, gift box) with live text, 4 fonts, 5 ink colors, placement & artwork upload	₹12,000	₹20,000
+3. Zero-Fee Direct UPI QR + COD Checkout	Dynamic pre-filled UPI QR + mobile UPI app launcher + 12-digit UTR validation + screenshot proof + Cash on Delivery (saves client 2% gateway fees on every order)	₹10,000	₹18,000
+4. Real-Time Cross-Browser Order Sync	Live SSE push + Cloud Firestore sync: new orders pop onto /shopkeeper immediately with audio/visual alerts (no reload), and status/ETA updates sync live back to customers	₹18,000	₹30,000
+5. Shopkeeper Operations Hub (/shopkeeper)	Passcode auth, 6-state order dashboard (Confirm/Cancel/ETA/Payment Verify), catalog/price/stock CRUD, review moderation, store open/close controls, CSV export	₹20,000	₹32,000
+6. Full-Screen Visual Website Designer	Wix/Webflow-style live editor on all public pages: inline text editing, drag-to-move, 8-edge resize handles, colors/typography, 50-step undo/redo, desktop/tablet/mobile preview & global publish	₹25,000	₹45,000
+7. AI Voice & Smart Search	Inline voice mic + English/Hindi/Romanized Hindi intent understanding via Gemini + spoken voice replies + automatic closest-item fallback	₹12,000	₹20,000
+8. Security, Caching & High-Scale Architecture	Scrypt auth, CSRF/origin checks, rate limiters, AES-256-GCM browser PII vault, PII-masked tracking, ETag CDN caching, Firestore security rules & 35 unit tests	₹13,000	₹22,000
+Total Software Value	Complete Custom Source Code + Deployment	₹1,35,000	₹2,27,000
+2. How Much Should You Actually Ask From a Tier-2 Client?
+Pitch your value around two things Tier-2 owners understand immediately: 0% payment gateway commission (Direct UPI saves ₹2,000 on every ₹1,00,000 of sales) and no monthly developer dependency (thanks to the Visual Website Designer).
+Anchor Quote (Start Here): ₹1,25,000 – ₹1,35,000
+Present the full feature list first so they see how much is already built and working live.
+Sweet-Spot Closing Price (After Negotiation): ₹85,000 – ₹1,10,000
+Best balance for a serious Tier-2 wholesaler, printing press, or multi-branch stationery/gift store.
+Minimum Walk-Away Floor: ₹65,000 – ₹75,000
+Do not go below ₹65,000 if delivering full source code + setup, otherwise your time and support overhead won't be compensated. (If their budget is strictly ₹40,000–₹50,000, remove full source-code ownership and license it as a hosted setup with a monthly fee instead.)
+3. Recommended Payment & Recurring Structure
+One-Time Project Fee (Suggested Quote: ₹1,10,000, Close at ₹90,000–₹1,00,000):
+40% Advance on agreement & domain/branding kickoff
+40% On Staging Demo (live testing of orders, Direct UPI, and visual editor)
+20% On Final Go-Live & shopkeeper training
+Pass-Through Costs (Client Pays Directly / Actuals):
+Domain (.in / .com): ~₹800 – ₹1,200/year
+Hosting (Cloud Run / Vercel + Firebase Blaze pay-as-you-go + Gemini API usage): ~₹500 – ₹2,500/month depending on traffic (free tier covers early launch)
+Optional Annual Maintenance & Support (AMC) — Great Recurring Income:
+₹2,500 – ₹4,000 / month (or ₹25,000 / year) for uptime monitoring, catalog/banner help, backups, API key updates, and small feature tweaks.
+Suppose I am selling this for just ₹27,000. Just give me the complete breakdown of the complete price of the website.
+Gemini 4 Hydrogen
+Ran for 18s
+Here is an exact, invoice-ready ₹27,000 module-by-module breakdown tailored so you can send it directly to a Tier-2 client in a quotation or proposal.
+Complete Website Price Breakdown — Total: ₹27,000
+#	Module / Deliverable	Scope Included	Price (₹)
+1	Flagship Website & 3 Separate Stores (/, /stationery, /print, /gifts)	Unified customer login across all 3 stores, independent carts/orders/wishlists per store, promo carousels, category/price/stock filters, legal policies & SEO sitemap	₹5,500
+2	Custom Print Studio & Bulk Calculator	Live product print preview (text, 4 fonts, 5 ink colors, logo/artwork upload across mugs, tees, totes, pens, notebooks) + interactive bulk sheet/quantity discount calculator	₹2,500
+3	0%-Fee Direct UPI QR & COD Checkout	Dynamic pre-filled UPI QR generator, one-tap GPay/PhonePe/Paytm payment link, 12-digit UTR verification, payment screenshot upload, Cash on Delivery & GST breakdown	₹2,000
+4	Real-Time Live Order Sync (Zero Reload)	Instant cross-browser Server-Sent Events + Cloud Firestore sync so orders placed by customers pop up immediately on /shopkeeper, and Confirm/Cancel/ETA updates push live back to customers	₹4,000
+5	Shopkeeper Operations Hub (/shopkeeper)	Passcode login, 6-state order dashboard (Pending/Processing/Confirmed/Delivered/Cancelled), delivery time selector, add/edit products & pricing, review moderation, store open/close & CSV export	₹4,500
+6	Full-Screen Visual Website Designer	Live click-to-edit text, drag-to-reposition, 8-handle edge/corner resize, color/font controls, 50-step Undo/Redo, desktop/tablet/mobile preview & one-click live publish	₹4,500
+7	AI Voice & Smart Product Search	Built-in search microphone supporting English, Hindi & Hinglish voice/text queries, smart budget/product intent matching, voice reply & closest-item fallback	₹2,000
+8	Security, Speed Optimization & Setup	Encrypted customer storage, signed sessions & CSRF protection, rate limiting, PII masking on tracking, ETag edge caching, live deployment & 1-hour shopkeeper training	₹2,000
+Total Package Price	Complete Live Website Setup	₹27,000
+Suggested Payment Terms (Clean Milestones)
+₹11,000 (Booking Advance): Brand name, logo, UPI ID, GST/address details, and initial server setup
+₹11,000 (On Live Demo): Full testing of customer checkout, live /shopkeeper order popup, Direct UPI, and Visual Designer
+₹5,000 (Final Go-Live): Custom domain connection, Google Cloud/Firebase sync check, and shopkeeper training
+Important Scope Boundaries to Put in Writing at ₹27,000
+Because ₹27,000 is a heavily discounted Tier-2 starter price, protect your time by clearly stating these 4 exclusions in your quote:
+License vs Exclusivity: Price covers deployment for their store only (non-exclusive license — you retain the right to reuse your codebase for other businesses). Full exclusive IP transfer is not included at ₹27,000.
+Third-Party Costs Extra (Actuals): Domain name (~₹900/yr), cloud hosting, Firebase usage beyond free tier, and Gemini AI API billing are paid directly by the client's account.
+Catalog Limit at Launch: Initial upload/customization of up to 15–20 products included; remaining products the client uploads themselves via /shopkeeper.
+Support Window: 15–30 days of bug fixes included post-launch; ongoing monthly changes, banner updates, or support billed separately as AMC (₹1,500 – ₹2,500/month).
+Implement a 'Wishlist' feature that allows users to save products across Stationery, Print Studio, and Gifts stores using local storage, including a heart icon on product cards and a dedicated view to manage saved items.
+Gemini 4 Hydrogen
+Ran for 24m 13s
+
+Action history
+An internal error occurred.
+There was an unexpected error. Finish what you were doing.
+Gemini 4 Hydrogen
+Ran for 20m 48s
+
+Action history
+Here are key actions taken for the app:
+
+An internal error occurred.
+There was an unexpected error. Finish what you were doing.
+continue
+Gemini 4 Hydrogen
+Canceled
+The task was canceled.
+continue
+Gemini 4 Neon
+Ran for 1h 11s
+
+Action history
+Here are key actions taken for the app:
+
+The request timed out. Please try again.
+There was an unexpected error. Finish what you were doing.
+Gemini 4 Neon
+Ran for 20m 51s
+
+Action history
+Here are key actions taken for the app:
+
+Built
+Used browser, took 3 screenshots
+
+
+
+Added a cross-store Wishlist feature across the Stationery, Print Studio, and Gifts stores, backed by browser localStorage so saved items persist across pages and reloads. You can toggle the heart icon on product cards or inside product detail modals to save or remove items, and open the dedicated Wishlist view from the top navigation bar on any store page or the home page. Inside the Wishlist view, you can filter saved products by store, add items from the active store directly to your cart, jump straight to saved items in other stores, or remove individual items and clear your list.
+Make sure for some small things like you added a reset default in the product side in slash shopkeeper so why it is like it is not a website of demo it is a complete website make it full fledged a ecommerce website that is going to be live remove these all things unwanted thing also when I leave the publis stock out it doesn't let me know like I have to in order there is also like some demo things like what why it is hmm remove them Remove the CSP import add export PDF not CSV in fact don't have to export CSV on nor export PDF or this in this slash shopkeeper add some grass part like pie chart and all of the other things with the analytics of this and remove all that raw data of like the artificial data make it very like it is industrial website like it is going to be deployed for up shopkeeper it is very real if our person came to it net profit goes to it then the net profit shows not other than that make it very big thing this I am stressing on this fact is that have in mind is that when I come to this website it asks me for microphone option access accessibility don't make when I press the microphone button it then ask me for this permission don't think that ask me so also just see more things like That complete application to be productive production ready standardized to industries one more confirmation for me that my client used to take one more thing he started one person order something so he ordered something so he but he don't again want he did not accept the price so at the order screen where he gonna goes to order after by now and order screen he have a simple button on that screen not satisfied by the price and when you click it there is small pop up that says that contact to the shop keeper so that thing bring it takes me to like send an message to him or you can I can add a number to it like we can just we can just click it and his number works up and he can just call it he call you it is that so it is and he can just do one thing then he can order for test that price that is shown on website but one more thing happens to he talks with the shopkeeper by there any medium and shopkeeper thinks that he is a well great customer I can give approximately this this thing discount So what he does is that there is a section on the art list like he can edit price like if it if the original price was like X rupees and he was to something like minus 5 like he can edit the price and then confirm it and then what happens one more thing he cannot he cannot make it too higher he can only always make it slower not higher like if prices like X he cannot make the price added in the order to excrete something value Y greater than XI am telling this in variables because you understand me and also the percentage of the thing that he discounted should be shown on to the client that the shop customers that this how this much how he's appealing for me the discount for me so he's gonna find that and also in this section all of the things emphasizes to bulk bulk paper bulk stationary it's all about three terms stationary gifts and this all simple simple things don't emphasize on this bulk thing see it and make it industrial ready website
+Gemini 4 Neon
+Running for 53m 18s
+
+Inspect AccountOrdersView.tsx

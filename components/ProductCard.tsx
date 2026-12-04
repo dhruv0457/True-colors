@@ -10,14 +10,12 @@ import {
   Layers,
   Sparkles,
   Gift,
-  TrendingUp,
 } from 'lucide-react';
 import SafeProductImage from './SafeProductImage';
 import {
   formatINR,
   getDiscountPercent,
   getProductBadges,
-  getProductBulkSlabs,
   isProductAvailable,
   type Department,
   type Product,
@@ -83,9 +81,6 @@ function ProductCard({
   const lowStock = available && product.stockCount <= 5;
   const discountPct = getDiscountPercent(product.price, product.originalPrice);
   const badges = getProductBadges(product);
-  const slabs = getProductBulkSlabs(product);
-  const maxBulkDiscount =
-    slabs.length > 0 ? Math.max(...slabs.map((s) => s.discountPercent)) : 0;
 
   // Single primary merchandising ribbon so card photography stays crisp
   const primaryRibbon = badges.bestSeller
@@ -126,12 +121,21 @@ function ProductCard({
         </button>
 
         {/* Primary Merchandising Ribbon (top-left) */}
-        {primaryRibbon && (
+        {primaryRibbon && available && (
           <span
             className={`absolute top-2.5 left-2.5 sm:top-3 sm:left-3 px-2.5 py-1 rounded-md border-2 border-[#111827] text-[10px] font-extrabold uppercase tracking-wider shadow-[2px_2px_0px_#111827] pointer-events-none ${primaryRibbon.style}`}
           >
             {primaryRibbon.label}
           </span>
+        )}
+
+        {/* Prominent Out of Stock Banner Overlay */}
+        {!available && (
+          <div className="absolute inset-0 bg-[#111827]/45 flex items-center justify-center pointer-events-none p-3">
+            <span className="px-3.5 py-1.5 rounded-lg bg-[#FEE2E2] text-[#991B1B] border-2 border-[#991B1B] text-xs font-mono font-extrabold uppercase tracking-wider shadow-[3px_3px_0px_#111827]">
+              Out of Stock
+            </span>
+          </div>
         )}
 
         {/* Add to Wishlist Heart Button */}
@@ -213,12 +217,9 @@ function ProductCard({
                       : product.variants.options[0] ?? 'Archival Paper'}
                   </span>
                 </span>
-                {maxBulkDiscount > 0 && (
-                  <span className="inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 text-[#0F766E]">
-                    <TrendingUp className="w-3 h-3" />
-                    Bulk -{maxBulkDiscount}%
-                  </span>
-                )}
+                <span className="whitespace-nowrap shrink-0 text-[#0F766E]">
+                  GST Invoice
+                </span>
               </>
             )}
 
@@ -228,11 +229,9 @@ function ProductCard({
                   <Sparkles className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">Live Print Mockup &amp; Proof</span>
                 </span>
-                {maxBulkDiscount > 0 && (
-                  <span className="whitespace-nowrap shrink-0">
-                    Bulk -{maxBulkDiscount}%
-                  </span>
-                )}
+                <span className="whitespace-nowrap shrink-0">
+                  Quality Checked
+                </span>
               </>
             )}
 

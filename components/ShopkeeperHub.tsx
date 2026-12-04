@@ -4,13 +4,15 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpRight,
+  BadgePercent,
+  BarChart3,
   Bell,
   Check,
   CheckCircle2,
   Clock,
   Cloud,
-  Download,
   Edit3,
   Eye,
   EyeOff,
@@ -21,6 +23,7 @@ import {
   MessageSquarePlus,
   Package,
   Paintbrush,
+  Phone,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -42,7 +45,6 @@ import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   IMAGE_PRESETS,
   PRODUCTS,
-  SAMPLE_TRACKER_ORDERS,
   STORE_THEMES,
   deserializeProducts,
   formatINR,
@@ -73,6 +75,7 @@ import {
   getOrderDashboardState,
   recalculateProductRating,
   validatePasscodeInput,
+  validatePriceAdjustment,
   type OrderFilterState,
   type ShopkeeperOrderAction,
 } from '@/lib/shopkeeper-commerce';
@@ -87,7 +90,6 @@ import {
   patchShopkeeperOrder,
   playSubtleOrderChime,
   publishSharedStoreState,
-  submitOrderToServer,
 } from '@/lib/realtime-client';
 import { auth } from '@/lib/firebase';
 import {
@@ -98,8 +100,8 @@ import {
   syncOrderUpdateToFirestore,
   syncStoreConfigToFirestore,
 } from '@/lib/firestore-sync';
-import { escapeCsvCell } from '@/lib/security';
 import SafeProductImage from './SafeProductImage';
+import ShopkeeperAnalyticsSection from './ShopkeeperAnalyticsSection';
 
 // Lazy-load the full-screen Visual Website Designer so initial /shopkeeper load stays ultra-fast
 const ShopkeeperDesignStudio = dynamic(() => import('./ShopkeeperDesignStudio'), {
@@ -116,7 +118,7 @@ const ShopkeeperDesignStudio = dynamic(() => import('./ShopkeeperDesignStudio'),
   ),
 });
 
-type HubSection = 'orders' | 'products' | 'reviews' | 'settings';
+type HubSection = 'orders' | 'analytics' | 'products' | 'reviews' | 'settings';
 
 const ORDER_FILTER_TABS: { id: OrderFilterState; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -185,6 +187,7 @@ interface ProductFormState {
   giftType: GiftSubType;
   price: string;
   originalPrice: string;
+  costPrice: string;
   stockCount: string;
   dispatchTime: string;
   unitLabel: string;
@@ -208,6 +211,7 @@ const EMPTY_PRODUCT_FORM: ProductFormState = {
   giftType: 'ready',
   price: '',
   originalPrice: '',
+  costPrice: '',
   stockCount: '25',
   dispatchTime: 'Same-day in Gwalior',
   unitLabel: 'per unit',
@@ -406,12 +410,16 @@ export default function ShopkeeperHub({
   const [etaNoteDrafts, setEtaNoteDrafts] = useState<Record<string, string>>({});
   const [cancelOpenFor, setCancelOpenFor] = useState<string | null>(null);
   const [cancelReasonDraft, setCancelReasonDraft] = useState('');
+  const [priceEditOpenFor, setPriceEditOpenFor] = useState<string | null>(null);
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
+  const [priceNoteDrafts, setPriceNoteDrafts] = useState<Record<string, string>>({});
 
   // ---------------- PRODUCTS STATE ----------------
   const [productStoreFilter, setProductStoreFilter] = useState<'all' | Department>('all');
+  const [productStockFilter, setProductStockFilter] = useState<'all' | 'out-of-stock'>('all');
   const [productSearch, setProductSearch] = useState('');
   const [inlinePriceDrafts, setInlinePriceDrafts] = useState<
-    Record<string, { price: string; originalPrice: string; stockCount: string }>
+    Record<string, { price: string; originalPrice: string; costPrice: string; stockCount: string }>
   >({});
   const [productFormOpen, setProductFormOpen] = useState(false);
   const [productForm, setProductForm] = useState<ProductFormState>(EMPTY_PRODUCT_FORM);
@@ -528,120 +536,12 @@ export default function ShopkeeperHub({
     showToast(successMsg);
   };
 
-  const handleLoadSampleOrders = async () => {
-    const existingIds = new Set(orders.map((o) => o.orderId));
-    const seedCandidates: OrderRecord[] = [
-      {
-        ...SAMPLE_TRACKER_ORDERS[0],
-        orderId: 'TC-GWL-9011',
-        storeKey: 'stationery',
-        statusStep: 1,
-        statusLabel: 'Order Placed — Awaiting Shop Confirmation',
-        paymentStatus: 'pending_verification',
-        upiUtr: '433219847120',
-      },
-      {
-        ...SAMPLE_TRACKER_ORDERS[1],
-        orderId: 'TC-GWL-9012',
-        storeKey: 'printing',
-        statusStep: 2,
-        statusLabel: 'Processing — Preparing at True Colors Studio, Gwalior',
-        paymentStatus: 'verified',
-      },
-      {
-        ...SAMPLE_TRACKER_ORDERS[0],
-        orderId: 'TC-GWL-9013',
-        storeKey: 'gifts',
-        statusStep: 3,
-        confirmedAt: 'Today, 11:15 am',
-        statusLabel: 'Order Confirmed — Delivery scheduled for Tomorrow by 6 PM',
-        estimatedDelivery: 'Tomorrow by 6 PM',
-        paymentMethod: 'cod',
-        paymentStatus: 'cod_due',
-        customer: {
-          fullName: 'Priya Deshmukh',
-          phone: '98260 55412',
-          address: '14 Patel Nagar, City Centre',
-          city: 'Gwalior',
-          pinCode: '474011',
-        },
-        total: 1850,
-        subtotal: 1850,
-      },
-    ];
-    const toSeed = seedCandidates.filter((s) => !existingIds.has(s.orderId));
-
-    if (toSeed.length === 0) {
-      showToast('Sample orders are already loaded.');
-      return;
-    }
-
-    // Persist sample orders to both server hub (so PATCH/SSE work identically) and local cache
-    await Promise.all(toSeed.map((ord) => submitOrderToServer(ord)));
-
-    const byStore: Record<Department, OrderRecord[]> = {
-      stationery: orders.filter((o) => (o.storeKey ?? 'stationery') === 'stationery'),
-      printing: orders.filter((o) => o.storeKey === 'printing'),
-      gifts: orders.filter((o) => o.storeKey === 'gifts'),
-    };
-    for (const s of toSeed) {
-      const k: Department = s.storeKey ?? 'stationery';
-      byStore[k] = [s, ...byStore[k]];
-    }
-    await Promise.all([
-      saveStoreOrdersAsync('stationery', byStore.stationery),
-      saveStoreOrdersAsync('printing', byStore.printing),
-      saveStoreOrdersAsync('gifts', byStore.gifts),
-    ]);
-    await refreshAllData();
-    showToast(`Loaded ${toSeed.length} sample orders so you can test all controls.`);
-  };
-
-  const handleExportOrdersCsv = () => {
-    const header = [
-      'Order ID',
-      'Store',
-      'State',
-      'Placed At',
-      'Customer',
-      'Phone',
-      'City',
-      'Total (INR)',
-      'Payment Method',
-      'Payment Status',
-      'Estimated Delivery',
-      'Items',
-    ];
-    const rows = filteredOrders.map((ord) => [
-      escapeCsvCell(ord.orderId),
-      escapeCsvCell(ord.storeKey ?? 'stationery'),
-      escapeCsvCell(getOrderDashboardState(ord)),
-      escapeCsvCell(ord.placedAt),
-      escapeCsvCell(ord.customer.fullName),
-      escapeCsvCell(ord.customer.phone),
-      escapeCsvCell(ord.customer.city),
-      escapeCsvCell(ord.total),
-      escapeCsvCell(ord.paymentMethod),
-      escapeCsvCell(ord.paymentStatus ?? 'cod_due'),
-      escapeCsvCell(ord.estimatedDelivery),
-      escapeCsvCell(ord.items.map((it) => `${it.quantity}x ${it.name}`).join('; ')),
-    ]);
-    const csv = [header.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `true-colors-orders-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast(`Exported ${filteredOrders.length} orders to CSV.`);
-  };
-
   // ---------------- PRODUCT ACTIONS ----------------
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
     return products.filter((p) => {
       if (productStoreFilter !== 'all' && p.department !== productStoreFilter) return false;
+      if (productStockFilter === 'out-of-stock' && p.inStock && p.stockCount > 0) return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -649,7 +549,7 @@ export default function ShopkeeperHub({
         p.subcategory.toLowerCase().includes(q)
       );
     });
-  }, [products, productStoreFilter, productSearch]);
+  }, [products, productStoreFilter, productStockFilter, productSearch]);
 
   const persistProducts = useCallback(
     (next: Product[], message: string) => {
@@ -674,9 +574,16 @@ export default function ShopkeeperHub({
       draft.originalPrice.trim() && Number.isFinite(parsedMrp) && parsedMrp > nextPrice
         ? Math.min(900_000, Math.round(parsedMrp))
         : undefined;
+    const parsedCost = Number(draft.costPrice);
+    const nextCost =
+      draft.costPrice.trim() && Number.isFinite(parsedCost) && parsedCost > 0
+        ? Math.min(500_000, Math.round(parsedCost))
+        : undefined;
+    const stockRaw = draft.stockCount.trim();
+    const parsedStock = stockRaw === '' ? 0 : Number(stockRaw);
     const nextStock = Math.max(
       0,
-      Math.min(100_000, Math.round(Number(draft.stockCount) ?? prod.stockCount))
+      Math.min(100_000, Math.round(Number.isFinite(parsedStock) ? parsedStock : 0))
     );
 
     const nextList = products.map((p) =>
@@ -685,12 +592,17 @@ export default function ShopkeeperHub({
             ...p,
             price: nextPrice,
             originalPrice: nextMrp,
+            costPrice: nextCost,
             stockCount: nextStock,
             inStock: nextStock > 0 ? p.inStock || prod.stockCount === 0 : false,
           }
         : p
     );
-    persistProducts(nextList, `Updated price tag for "${prod.name}" to ${formatINR(nextPrice)}.`);
+    const toastMsg =
+      nextStock === 0
+        ? `"${prod.name}" saved at ${formatINR(nextPrice)} — Stock is 0, so it is now marked Out of Stock on the storefront.`
+        : `Updated "${prod.name}" to ${formatINR(nextPrice)} (Stock: ${nextStock}).`;
+    persistProducts(nextList, toastMsg);
     setInlinePriceDrafts((prev) => {
       const cloned = { ...prev };
       delete cloned[prod.id];
@@ -699,14 +611,16 @@ export default function ShopkeeperHub({
   };
 
   const handleToggleStock = (prod: Product) => {
-    const nextInStock = !prod.inStock;
-    const nextStock = nextInStock ? Math.max(1, prod.stockCount) : prod.stockCount;
+    const nextInStock = !(prod.inStock && prod.stockCount > 0);
+    const nextStock = nextInStock ? Math.max(1, prod.stockCount) : 0;
     const nextList = products.map((p) =>
       p.id === prod.id ? { ...p, inStock: nextInStock, stockCount: nextStock } : p
     );
     persistProducts(
       nextList,
-      nextInStock ? `"${prod.name}" marked In Stock.` : `"${prod.name}" marked Out of Stock.`
+      nextInStock
+        ? `"${prod.name}" marked In Stock (${nextStock} available).`
+        : `"${prod.name}" marked Out of Stock — hidden from checkout until restocked.`
     );
   };
 
@@ -733,6 +647,7 @@ export default function ShopkeeperHub({
       giftType: prod.giftType ?? 'ready',
       price: String(prod.price),
       originalPrice: prod.originalPrice ? String(prod.originalPrice) : '',
+      costPrice: prod.costPrice ? String(prod.costPrice) : '',
       stockCount: String(prod.stockCount),
       dispatchTime: prod.dispatchTime,
       unitLabel: prod.unitLabel ?? '',
@@ -774,6 +689,7 @@ export default function ShopkeeperHub({
       ? products.find((p) => p.id === productForm.editingId)
       : undefined;
 
+    const parsedStock = productForm.stockCount.trim() === '' ? 0 : Number(productForm.stockCount) || 0;
     const sanitized = buildSanitizedProduct(
       {
         id: existing?.id,
@@ -785,7 +701,8 @@ export default function ShopkeeperHub({
         originalPrice: productForm.originalPrice.trim()
           ? Number(productForm.originalPrice)
           : undefined,
-        stockCount: Number(productForm.stockCount) || 0,
+        costPrice: productForm.costPrice.trim() ? Number(productForm.costPrice) : undefined,
+        stockCount: parsedStock,
         dispatchTime: productForm.dispatchTime,
         unitLabel: productForm.unitLabel,
         shortDescription: productForm.shortDescription,
@@ -810,11 +727,13 @@ export default function ShopkeeperHub({
       ? products.map((p) => (p.id === existing.id ? sanitized : p))
       : [sanitized, ...products];
 
+    const outOfStockSuffix =
+      sanitized.stockCount === 0 ? ' (Marked Out of Stock because stock is 0.)' : '';
     persistProducts(
       nextList,
       existing
-        ? `Saved changes to "${sanitized.name}".`
-        : `Added "${sanitized.name}" to ${STORE_THEMES[sanitized.department].shortName}.`
+        ? `Saved changes to "${sanitized.name}".${outOfStockSuffix}`
+        : `Added "${sanitized.name}" to ${STORE_THEMES[sanitized.department].shortName}.${outOfStockSuffix}`
     );
     setProductFormOpen(false);
   };
@@ -1008,6 +927,7 @@ export default function ShopkeeperHub({
             {(
               [
                 { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: analytics.totalOrders },
+                { id: 'analytics', label: 'Analytics', icon: BarChart3 },
                 { id: 'products', label: 'Products & Pricing', icon: Package, badge: products.length },
                 { id: 'reviews', label: 'Reviews', icon: Star, badge: analytics.totalReviewsCount },
                 { id: 'settings', label: 'Store & Delivery', icon: Settings },
@@ -1109,6 +1029,7 @@ export default function ShopkeeperHub({
           {(
             [
               { id: 'orders', label: `Orders (${analytics.totalOrders})` },
+              { id: 'analytics', label: 'Analytics' },
               { id: 'products', label: `Products (${products.length})` },
               { id: 'reviews', label: `Reviews (${analytics.totalReviewsCount})` },
               { id: 'settings', label: 'Store & Delivery' },
@@ -1221,14 +1142,14 @@ export default function ShopkeeperHub({
 
           <div className="bg-white border-2 border-[#111827] rounded-xl p-4 shadow-[3px_3px_0px_#111827]">
             <div className="flex items-center justify-between text-xs font-bold text-[#4B5563]">
-              <span>Net Order Value</span>
+              <span>Real Net Profit</span>
               <ShieldCheck className="w-4 h-4 text-[#0F766E]" />
             </div>
             <p className="mt-1.5 font-display text-2xl font-extrabold text-[#0F766E] tabular-nums">
-              {formatINR(analytics.grossRevenue)}
+              {formatINR(analytics.netProfit)}
             </p>
             <p className="text-[11px] text-[#4B5563] mt-0.5 tabular-nums">
-              {orderTabCounts.delivered} delivered · {orderTabCounts.cancelled} cancelled
+              Sales {formatINR(analytics.grossRevenue)} · {orderTabCounts.cancelled} cancelled
             </p>
           </div>
 
@@ -1241,8 +1162,14 @@ export default function ShopkeeperHub({
               {analytics.activeProductsCount}
               <span className="text-sm font-semibold text-[#6B7280]"> / {products.length}</span>
             </p>
-            <p className="text-[11px] text-[#4B5563] mt-0.5">
-              {analytics.outOfStockCount} out of stock
+            <p
+              className={`text-[11px] mt-0.5 font-semibold ${
+                analytics.outOfStockCount > 0 ? 'text-[#B91C1C]' : 'text-[#4B5563]'
+              }`}
+            >
+              {analytics.outOfStockCount > 0
+                ? `${analytics.outOfStockCount} out of stock — restock needed`
+                : 'All products in stock'}
             </p>
           </div>
 
@@ -1252,13 +1179,24 @@ export default function ShopkeeperHub({
               <Star className="w-4 h-4 text-[#D9F238] fill-[#D9F238]" />
             </div>
             <p className="mt-1.5 font-display text-2xl font-extrabold text-[#D9F238] tabular-nums">
-              {analytics.averageStoreRating}★
+              {analytics.totalReviewsCount > 0 ? `${analytics.averageStoreRating}★` : '—'}
             </p>
             <p className="text-[11px] text-[#CBD5E1] mt-0.5 tabular-nums">
-              {analytics.totalReviewsCount} published reviews
+              {analytics.totalReviewsCount > 0
+                ? `${analytics.totalReviewsCount} published reviews`
+                : 'No ratings yet'}
             </p>
           </div>
         </section>
+
+        {/* ===================== SECTION 0: REAL-TIME ANALYTICS ===================== */}
+        {activeSection === 'analytics' && (
+          <ShopkeeperAnalyticsSection
+            analytics={analytics}
+            orders={orders}
+            onGoToProducts={() => setActiveSection('products')}
+          />
+        )}
 
         {/* ===================== SECTION 1: ORDERS DASHBOARD ===================== */}
         {activeSection === 'orders' && (
@@ -1302,20 +1240,11 @@ export default function ShopkeeperHub({
                   </button>
                   <button
                     type="button"
-                    onClick={handleExportOrdersCsv}
-                    disabled={filteredOrders.length === 0}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#F7F5EE] hover:bg-[#D9F238] border-2 border-[#111827] text-xs font-bold cursor-pointer disabled:opacity-40"
+                    onClick={() => setActiveSection('analytics')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#172554] hover:bg-[#1E3A8A] text-[#D9F238] border-2 border-[#111827] text-xs font-bold cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Export CSV</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleLoadSampleOrders()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#172554] hover:bg-[#1E3A8A] text-[#F7F5EE] border-2 border-[#111827] text-xs font-bold cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Load Sample Orders</span>
+                    <BarChart3 className="w-3.5 h-3.5" />
+                    <span>View Analytics</span>
                   </button>
                 </div>
               </div>
@@ -1393,19 +1322,9 @@ export default function ShopkeeperHub({
                 </p>
                 <p className="text-xs sm:text-sm text-[#4B5563] max-w-md mx-auto">
                   {orders.length === 0
-                    ? 'Orders placed on Stationery, Print Studio, or Gifts appear here automatically. You can also load sample orders to test confirmation, cancellation, and delivery time controls.'
+                    ? 'Live customer orders placed across Stationery, Print Studio, or Gifts appear here automatically in real time — no reload required.'
                     : 'Try switching status tabs or clearing your search box.'}
                 </p>
-                {orders.length === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void handleLoadSampleOrders()}
-                    className="tactile-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#D9F238] text-[#111827] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Load 3 Sample Orders</span>
-                  </button>
-                )}
               </div>
             ) : (
               <div className="space-y-4">
@@ -1454,10 +1373,28 @@ export default function ShopkeeperHub({
                           <span className="text-xs text-[#4B5563]">Placed {order.placedAt}</span>
                         </div>
 
-                        <div className="flex items-center gap-3">
-                          <span className="font-mono text-base font-extrabold text-[#111827] tabular-nums">
-                            {formatINR(order.total)}
-                          </span>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <div className="flex items-center gap-2">
+                            {order.shopkeeperDiscountPercent &&
+                            order.shopkeeperDiscountPercent > 0 &&
+                            order.originalTotal ? (
+                              <>
+                                <span className="font-mono text-xs text-[#6B7280] line-through tabular-nums">
+                                  {formatINR(order.originalTotal)}
+                                </span>
+                                <span className="font-mono text-base font-extrabold text-[#0F766E] tabular-nums">
+                                  {formatINR(order.total)}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-[#D1FAE5] text-[#065F46] border border-[#059669] text-[10px] font-mono font-extrabold tabular-nums">
+                                  −{order.shopkeeperDiscountPercent}% OFF
+                                </span>
+                              </>
+                            ) : (
+                              <span className="font-mono text-base font-extrabold text-[#111827] tabular-nums">
+                                {formatINR(order.total)}
+                              </span>
+                            )}
+                          </div>
                           <span
                             className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                               order.paymentStatus === 'verified'
@@ -1709,6 +1646,30 @@ export default function ShopkeeperHub({
                                 </button>
                               )}
 
+                              {!order.cancelled && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const opening = priceEditOpenFor !== order.orderId;
+                                    setPriceEditOpenFor(opening ? order.orderId : null);
+                                    if (opening) {
+                                      setPriceDrafts((prev) => ({
+                                        ...prev,
+                                        [order.orderId]: String(order.total),
+                                      }));
+                                      setPriceNoteDrafts((prev) => ({
+                                        ...prev,
+                                        [order.orderId]: order.shopkeeperDiscountNote ?? '',
+                                      }));
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#92400E] border-2 border-[#111827] text-xs font-extrabold cursor-pointer"
+                                >
+                                  <BadgePercent className="w-3.5 h-3.5" />
+                                  <span>Edit Price / Give Discount</span>
+                                </button>
+                              )}
+
                               {order.cancelled ? (
                                 <button
                                   type="button"
@@ -1738,6 +1699,166 @@ export default function ShopkeeperHub({
                                 </button>
                               )}
                             </div>
+
+                            {/* Lower-Only Price Discount Editor (Shopkeeper can ONLY lower price, never raise above originalTotal) */}
+                            {priceEditOpenFor === order.orderId && !order.cancelled && (() => {
+                              const originalX = order.originalTotal ?? order.total;
+                              const rawDraft = priceDrafts[order.orderId] ?? String(order.total);
+                              const parsedDraft =
+                                rawDraft.trim() === '' ? Number.NaN : Number(rawDraft);
+                              const priceCheck = validatePriceAdjustment(order, parsedDraft);
+                              const discountNote = priceNoteDrafts[order.orderId] ?? '';
+
+                              return (
+                                <div
+                                  data-testid={`price-editor-${order.orderId}`}
+                                  className="p-3.5 rounded-xl bg-[#FFFBEB] border-2 border-[#111827] space-y-2.5"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p className="text-xs font-extrabold text-[#111827] flex items-center gap-1.5">
+                                      <BadgePercent className="w-4 h-4 text-[#0F766E]" />
+                                      <span>Give Customer Discount on #{order.orderId}</span>
+                                    </p>
+                                    <span className="text-[11px] font-mono font-bold text-[#4B5563]">
+                                      Original Price: {formatINR(originalX)} (Max allowed)
+                                    </span>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[11px] font-bold text-[#4B5563] mr-1">
+                                      Quick discount:
+                                    </span>
+                                    {[5, 10, 15, 20].map((pct) => {
+                                      const target = Math.max(
+                                        0,
+                                        Math.round(originalX * (1 - pct / 100))
+                                      );
+                                      return (
+                                        <button
+                                          key={pct}
+                                          type="button"
+                                          onClick={() =>
+                                            setPriceDrafts((prev) => ({
+                                              ...prev,
+                                              [order.orderId]: String(target),
+                                            }))
+                                          }
+                                          className="px-2.5 py-1 rounded-full bg-white hover:bg-[#D9F238] border border-[#111827] text-[11px] font-mono font-extrabold text-[#111827] cursor-pointer"
+                                        >
+                                          −{pct}% ({formatINR(target)})
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <div>
+                                      <label
+                                        htmlFor={`new-price-${order.orderId}`}
+                                        className="block text-[10px] font-mono font-bold uppercase text-[#4B5563] mb-1"
+                                      >
+                                        New Payable Total (₹) — Lower Only
+                                      </label>
+                                      <input
+                                        id={`new-price-${order.orderId}`}
+                                        type="number"
+                                        min={0}
+                                        max={originalX}
+                                        value={rawDraft}
+                                        onChange={(e) =>
+                                          setPriceDrafts((prev) => ({
+                                            ...prev,
+                                            [order.orderId]: e.target.value,
+                                          }))
+                                        }
+                                        className={`w-full px-3 py-1.5 text-xs font-mono font-extrabold bg-white border-2 rounded-lg text-[#111827] ${
+                                          !priceCheck.valid
+                                            ? 'border-[#DC2626] bg-[#FEF2F2]'
+                                            : 'border-[#111827]'
+                                        }`}
+                                      />
+                                    </div>
+                                    <div>
+                                      <label
+                                        htmlFor={`price-note-${order.orderId}`}
+                                        className="block text-[10px] font-mono font-bold uppercase text-[#4B5563] mb-1"
+                                      >
+                                        Note for Customer (Optional)
+                                      </label>
+                                      <input
+                                        id={`price-note-${order.orderId}`}
+                                        type="text"
+                                        value={discountNote}
+                                        onChange={(e) =>
+                                          setPriceNoteDrafts((prev) => ({
+                                            ...prev,
+                                            [order.orderId]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder="e.g. Special discount after phone call"
+                                        className="w-full px-3 py-1.5 text-xs bg-white border border-[#CBD5E1] rounded-lg text-[#111827]"
+                                      />
+                                    </div>
+                                  </div>
+
+                                  {!priceCheck.valid ? (
+                                    <div
+                                      role="alert"
+                                      className="p-2.5 rounded-lg bg-[#FEE2E2] border border-[#DC2626] text-xs font-bold text-[#991B1B] flex items-start gap-2"
+                                    >
+                                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                                      <span>{priceCheck.error}</span>
+                                    </div>
+                                  ) : priceCheck.discountAmount > 0 ? (
+                                    <div className="p-2.5 rounded-lg bg-[#D1FAE5] border border-[#059669] text-xs font-bold text-[#065F46]">
+                                      Customer will see{' '}
+                                      <span className="font-mono font-extrabold">
+                                        {priceCheck.discountPercent}% OFF
+                                      </span>{' '}
+                                      — saving {formatINR(priceCheck.discountAmount)} (from{' '}
+                                      {formatINR(priceCheck.originalTotal)} to{' '}
+                                      {formatINR(priceCheck.adjustedTotal)}) live on their order screen.
+                                    </div>
+                                  ) : (
+                                    <p className="text-[11px] text-[#4B5563]">
+                                      Enter a lower rupee amount than {formatINR(originalX)} to apply a customer discount.
+                                    </p>
+                                  )}
+
+                                  <div className="flex items-center gap-2 pt-0.5">
+                                    <button
+                                      type="button"
+                                      disabled={!priceCheck.valid}
+                                      onClick={() => {
+                                        if (!priceCheck.valid) return;
+                                        void handleOrderAction(
+                                          order,
+                                          {
+                                            type: 'adjust-price',
+                                            newTotal: priceCheck.adjustedTotal,
+                                            note: discountNote,
+                                          },
+                                          priceCheck.discountAmount > 0
+                                            ? `Discounted #${order.orderId} by ${priceCheck.discountPercent}% to ${formatINR(priceCheck.adjustedTotal)} — live on customer's order screen.`
+                                            : `Updated payable price for #${order.orderId} to ${formatINR(priceCheck.adjustedTotal)}.`
+                                        );
+                                        setPriceEditOpenFor(null);
+                                      }}
+                                      className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D9488] text-white border-2 border-[#111827] text-xs font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                    >
+                                      Confirm Discounted Price
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setPriceEditOpenFor(null)}
+                                      className="px-3 py-1.5 rounded-lg bg-white border border-[#CBD5E1] text-xs font-bold text-[#4B5563] cursor-pointer"
+                                    >
+                                      Close
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })()}
 
                             {isCancelOpen && !order.cancelled && (
                               <div className="p-3 rounded-xl bg-[#FEF2F2] border-2 border-[#DC2626] space-y-2">
@@ -1827,18 +1948,39 @@ export default function ShopkeeperHub({
                     <Plus className="w-4 h-4" />
                     <span>Add Product</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => persistProducts(PRODUCTS, 'Catalog restored to default products.')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#F7F5EE] hover:bg-[#E5E7EB] border-2 border-[#111827] text-xs font-bold cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reset Defaults</span>
-                  </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Out of Stock Alert Banner */}
+              {analytics.outOfStockCount > 0 && (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-xl bg-[#FEF2F2] border-2 border-[#DC2626] flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2.5 text-xs text-[#991B1B]">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <p className="font-extrabold">
+                      {analytics.outOfStockCount}{' '}
+                      {analytics.outOfStockCount === 1 ? 'product is' : 'products are'} currently Out of Stock and blocked from customer checkout.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProductStockFilter((prev) =>
+                        prev === 'out-of-stock' ? 'all' : 'out-of-stock'
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-[#DC2626] text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    {productStockFilter === 'out-of-stock'
+                      ? 'Show All Products'
+                      : 'View Out of Stock Items'}
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div className="sm:col-span-2 relative">
                   <Search className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -1861,27 +2003,49 @@ export default function ShopkeeperHub({
                   <option value="printing">Print Studio</option>
                   <option value="gifts">Gifts</option>
                 </select>
+                <select
+                  value={productStockFilter}
+                  onChange={(e) =>
+                    setProductStockFilter(e.target.value as 'all' | 'out-of-stock')
+                  }
+                  aria-label="Filter products by stock status"
+                  className="px-3.5 py-2 text-sm font-semibold bg-[#F7F5EE] border-2 border-[#111827] rounded-xl text-[#111827]"
+                >
+                  <option value="all">All Stock Status</option>
+                  <option value="out-of-stock">
+                    Out of Stock Only ({analytics.outOfStockCount})
+                  </option>
+                </select>
               </div>
             </div>
 
-            {/* Products Grid with Inline Price Tag Editor */}
+            {/* Products Grid with Inline Price Tag, Cost & Stock Editor */}
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {filteredProducts.map((prod) => {
                 const draft = inlinePriceDrafts[prod.id] ?? {
                   price: String(prod.price),
                   originalPrice: prod.originalPrice ? String(prod.originalPrice) : '',
+                  costPrice: prod.costPrice ? String(prod.costPrice) : '',
                   stockCount: String(prod.stockCount),
                 };
                 const hasPriceChange =
                   draft.price !== String(prod.price) ||
                   draft.originalPrice !== (prod.originalPrice ? String(prod.originalPrice) : '') ||
+                  draft.costPrice !== (prod.costPrice ? String(prod.costPrice) : '') ||
                   draft.stockCount !== String(prod.stockCount);
+                const draftStockNum =
+                  draft.stockCount.trim() === '' ? 0 : Number(draft.stockCount);
+                const isDraftOutOfStock =
+                  !Number.isFinite(draftStockNum) || draftStockNum <= 0;
+                const isCurrentlyOutOfStock = !prod.inStock || prod.stockCount <= 0;
                 const theme = STORE_THEMES[prod.department];
 
                 return (
                   <article
                     key={prod.id}
-                    className="bg-white border-2 border-[#111827] rounded-2xl shadow-[4px_4px_0px_#111827] overflow-hidden flex flex-col"
+                    className={`bg-white border-2 rounded-2xl shadow-[4px_4px_0px_#111827] overflow-hidden flex flex-col ${
+                      isCurrentlyOutOfStock ? 'border-[#DC2626]' : 'border-[#111827]'
+                    }`}
                   >
                     <div className="p-4 flex gap-3.5 border-b border-[#E2E8F0]">
                       <div className="relative w-20 h-20 rounded-xl overflow-hidden border-2 border-[#111827] shrink-0 bg-[#F7F5EE]">
@@ -1891,6 +2055,11 @@ export default function ShopkeeperHub({
                           sizes="80px"
                           className="object-cover"
                         />
+                        {isCurrentlyOutOfStock && (
+                          <span className="absolute inset-x-0 bottom-0 bg-[#DC2626] text-white text-[9px] font-mono font-extrabold text-center py-0.5 uppercase">
+                            Out of Stock
+                          </span>
+                        )}
                       </div>
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -1906,81 +2075,122 @@ export default function ShopkeeperHub({
                           {prod.name}
                         </h3>
                         <p className="text-[11px] text-[#4B5563]">
-                          {prod.rating}★ ({prod.reviewCount} reviews) · {prod.dispatchTime}
+                          {prod.reviewCount > 0
+                            ? `${prod.rating}★ (${prod.reviewCount} reviews)`
+                            : 'No reviews yet'}{' '}
+                          · {prod.dispatchTime}
                         </p>
                       </div>
                     </div>
 
-                    {/* Inline Price Tag & Stock Editor */}
+                    {/* Inline Price Tag, Cost & Stock Editor */}
                     <div className="p-4 space-y-3 flex-1 flex flex-col justify-between bg-[#FAF9F5]">
-                      <div className="grid grid-cols-3 gap-2">
-                        <div>
-                          <label className="block text-[10px] font-mono font-bold uppercase text-[#4B5563] mb-1">
-                            Price (₹)
-                          </label>
-                          <input
-                            type="number"
-                            min={1}
-                            max={500000}
-                            value={draft.price}
-                            onChange={(e) =>
-                              setInlinePriceDrafts((prev) => ({
-                                ...prev,
-                                [prod.id]: { ...draft, price: e.target.value },
-                              }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') handleSaveInlinePrice(prod);
-                            }}
-                            aria-label={`Price for ${prod.name}`}
-                            className="w-full px-2.5 py-1.5 text-xs font-mono font-extrabold bg-white border-2 border-[#111827] rounded-lg text-[#111827]"
-                          />
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-mono font-bold uppercase text-[#4B5563] mb-1">
+                              Price (₹)
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={500000}
+                              value={draft.price}
+                              onChange={(e) =>
+                                setInlinePriceDrafts((prev) => ({
+                                  ...prev,
+                                  [prod.id]: { ...draft, price: e.target.value },
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveInlinePrice(prod);
+                              }}
+                              aria-label={`Price for ${prod.name}`}
+                              className="w-full px-2 py-1.5 text-xs font-mono font-extrabold bg-white border-2 border-[#111827] rounded-lg text-[#111827]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-mono font-bold uppercase text-[#4B5563] mb-1">
+                              MRP (₹)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={900000}
+                              value={draft.originalPrice}
+                              placeholder="None"
+                              onChange={(e) =>
+                                setInlinePriceDrafts((prev) => ({
+                                  ...prev,
+                                  [prod.id]: { ...draft, originalPrice: e.target.value },
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveInlinePrice(prod);
+                              }}
+                              aria-label={`MRP for ${prod.name}`}
+                              className="w-full px-2 py-1.5 text-xs font-mono bg-white border border-[#CBD5E1] rounded-lg text-[#111827]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-mono font-bold uppercase text-[#4B5563] mb-1">
+                              Cost (₹)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={500000}
+                              value={draft.costPrice}
+                              placeholder="Opt."
+                              onChange={(e) =>
+                                setInlinePriceDrafts((prev) => ({
+                                  ...prev,
+                                  [prod.id]: { ...draft, costPrice: e.target.value },
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveInlinePrice(prod);
+                              }}
+                              aria-label={`Purchase cost for ${prod.name}`}
+                              className="w-full px-2 py-1.5 text-xs font-mono bg-white border border-[#CBD5E1] rounded-lg text-[#111827]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-mono font-bold uppercase text-[#4B5563] mb-1">
+                              Stock
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100000}
+                              value={draft.stockCount}
+                              onChange={(e) =>
+                                setInlinePriceDrafts((prev) => ({
+                                  ...prev,
+                                  [prod.id]: { ...draft, stockCount: e.target.value },
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveInlinePrice(prod);
+                              }}
+                              aria-label={`Stock count for ${prod.name}`}
+                              className={`w-full px-2 py-1.5 text-xs font-mono bg-white rounded-lg text-[#111827] ${
+                                isDraftOutOfStock
+                                  ? 'border-2 border-[#DC2626] bg-[#FEF2F2] font-bold text-[#991B1B]'
+                                  : 'border border-[#CBD5E1]'
+                              }`}
+                            />
+                          </div>
                         </div>
-                        <div>
-                          <label className="block text-[10px] font-mono font-bold uppercase text-[#4B5563] mb-1">
-                            MRP (₹)
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={900000}
-                            value={draft.originalPrice}
-                            placeholder="None"
-                            onChange={(e) =>
-                              setInlinePriceDrafts((prev) => ({
-                                ...prev,
-                                [prod.id]: { ...draft, originalPrice: e.target.value },
-                              }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') handleSaveInlinePrice(prod);
-                            }}
-                            aria-label={`MRP for ${prod.name}`}
-                            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-[#CBD5E1] rounded-lg text-[#111827]"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-mono font-bold uppercase text-[#4B5563] mb-1">
-                            Stock
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={100000}
-                            value={draft.stockCount}
-                            onChange={(e) =>
-                              setInlinePriceDrafts((prev) => ({
-                                ...prev,
-                                [prod.id]: { ...draft, stockCount: e.target.value },
-                              }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') handleSaveInlinePrice(prod);
-                            }}
-                            aria-label={`Stock count for ${prod.name}`}
-                            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-[#CBD5E1] rounded-lg text-[#111827]"
-                          />
-                        </div>
+
+                        {isDraftOutOfStock && (
+                          <div className="px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#DC2626] text-[11px] font-bold text-[#991B1B] flex items-center gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              Stock is 0 — customers see Out of Stock and cannot order this item.
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -1992,7 +2202,7 @@ export default function ShopkeeperHub({
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#D9F238] text-[#111827] border-2 border-[#111827] text-xs font-extrabold cursor-pointer"
                             >
                               <Save className="w-3 h-3" />
-                              <span>Save Price</span>
+                              <span>Save</span>
                             </button>
                           )}
                           <button
@@ -2359,6 +2569,44 @@ export default function ShopkeeperHub({
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#111827] mb-1 flex items-center gap-1.5">
+                    <Phone className="w-3.5 h-3.5 text-[#0F766E]" />
+                    <span>Shopkeeper Call Number</span>
+                  </label>
+                  <input
+                    type="tel"
+                    value={designConfig.shopkeeperPhone ?? ''}
+                    onChange={(e) =>
+                      setDesignConfig((prev) => ({ ...prev, shopkeeperPhone: e.target.value }))
+                    }
+                    placeholder="+91 98264 51190"
+                    className="w-full px-3 py-2 text-xs font-mono bg-white border-2 border-[#111827] rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#111827] mb-1">
+                    Shopkeeper WhatsApp Number
+                  </label>
+                  <input
+                    type="tel"
+                    value={designConfig.shopkeeperWhatsApp ?? ''}
+                    onChange={(e) =>
+                      setDesignConfig((prev) => ({
+                        ...prev,
+                        shopkeeperWhatsApp: e.target.value,
+                      }))
+                    }
+                    placeholder="+91 98264 51190"
+                    className="w-full px-3 py-2 text-xs font-mono bg-white border-2 border-[#111827] rounded-xl"
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] text-[#4B5563] -mt-2">
+                Shown directly when a customer clicks &ldquo;Not satisfied with the price?&rdquo; at checkout so they can call or message you for a negotiated discount.
+              </p>
+
               <button
                 type="submit"
                 className="tactile-btn px-5 py-2.5 rounded-full bg-[#172554] hover:bg-[#0F766E] text-[#F7F5EE] text-xs font-extrabold uppercase tracking-wider cursor-pointer"
@@ -2501,7 +2749,7 @@ export default function ShopkeeperHub({
                     }
                     className="w-full px-3 py-2 text-sm font-semibold bg-white border-2 border-[#111827] rounded-xl"
                   >
-                    <option value="stationery">Stationery &amp; Bulk Paper</option>
+                    <option value="stationery">Stationery Store</option>
                     <option value="printing">Custom Print Studio</option>
                     <option value="gifts">Ready &amp; Custom Gifts</option>
                   </select>
@@ -2513,7 +2761,7 @@ export default function ShopkeeperHub({
                     type="text"
                     value={productForm.subcategory}
                     onChange={(e) => setProductForm((p) => ({ ...p, subcategory: e.target.value }))}
-                    placeholder="e.g. Desk Supplies, Bulk Paper"
+                    placeholder="e.g. Notebooks, Desk Supplies, Paper"
                     className="w-full px-3 py-2 text-sm bg-white border-2 border-[#111827] rounded-xl"
                   />
                 </div>
@@ -2548,6 +2796,21 @@ export default function ShopkeeperHub({
                 </div>
 
                 <div>
+                  <label className="block text-xs font-bold mb-1">
+                    Purchase Cost (₹, optional for Net Profit)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500000}
+                    value={productForm.costPrice}
+                    onChange={(e) => setProductForm((p) => ({ ...p, costPrice: e.target.value }))}
+                    placeholder="e.g. 180"
+                    className="w-full px-3 py-2 text-sm font-mono bg-white border border-[#CBD5E1] rounded-xl"
+                  />
+                </div>
+
+                <div>
                   <label className="block text-xs font-bold mb-1">Stock Count *</label>
                   <input
                     type="number"
@@ -2556,8 +2819,19 @@ export default function ShopkeeperHub({
                     max={100000}
                     value={productForm.stockCount}
                     onChange={(e) => setProductForm((p) => ({ ...p, stockCount: e.target.value }))}
-                    className="w-full px-3 py-2 text-sm font-mono bg-white border-2 border-[#111827] rounded-xl"
+                    className={`w-full px-3 py-2 text-sm font-mono bg-white border-2 rounded-xl ${
+                      productForm.stockCount.trim() === '' || Number(productForm.stockCount) <= 0
+                        ? 'border-[#DC2626] bg-[#FEF2F2]'
+                        : 'border-[#111827]'
+                    }`}
                   />
+                  {(productForm.stockCount.trim() === '' ||
+                    Number(productForm.stockCount) <= 0) && (
+                    <p className="mt-1 text-[11px] font-bold text-[#991B1B] flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>Leaving stock at 0 will publish this item as Out of Stock.</span>
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -2579,7 +2853,7 @@ export default function ShopkeeperHub({
                     onChange={(e) =>
                       setProductForm((p) => ({ ...p, variantOptionsText: e.target.value }))
                     }
-                    placeholder="Standard, Pack of 2, Bulk Pack"
+                    placeholder="Standard, Pack of 2, Gift Edition"
                     className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] rounded-xl"
                   />
                 </div>

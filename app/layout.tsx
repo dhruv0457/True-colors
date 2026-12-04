@@ -50,25 +50,25 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: resolveMetadataBase(),
-  title: 'True Colors — Color, Craft and Print from Gwalior',
+  title: 'True Colors — Stationery, Custom Print & Gifts from Gwalior',
   description:
-    'True Colors Gwalior brings three dedicated stores under one login: Stationery & Bulk Paper, Custom Print Studio with live preview, and Curated & Custom Gifts across India.',
+    'True Colors Gwalior brings three dedicated stores under one login: Fine Stationery & Office Supplies, Custom Print Studio with live preview, and Curated & Custom Gifts across India.',
   alternates: {
     canonical: '/',
   },
   openGraph: {
-    title: 'True Colors — Color, Craft and Print from Gwalior',
+    title: 'True Colors — Stationery, Custom Print & Gifts from Gwalior',
     description:
-      'True Colors Gwalior brings three dedicated stores under one login: Stationery & Bulk Paper, Custom Print Studio with live preview, and Curated & Custom Gifts across India.',
+      'True Colors Gwalior brings three dedicated stores under one login: Fine Stationery & Office Supplies, Custom Print Studio with live preview, and Curated & Custom Gifts across India.',
     siteName: 'True Colors',
     locale: 'en_IN',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'True Colors — Color, Craft and Print from Gwalior',
+    title: 'True Colors — Stationery, Custom Print & Gifts from Gwalior',
     description:
-      'True Colors Gwalior brings three dedicated stores under one login: Stationery & Bulk Paper, Custom Print Studio with live preview, and Curated & Custom Gifts across India.',
+      'True Colors Gwalior brings three dedicated stores under one login: Fine Stationery & Office Supplies, Custom Print Studio with live preview, and Curated & Custom Gifts across India.',
   },
 };
 

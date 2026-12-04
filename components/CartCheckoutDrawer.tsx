@@ -15,12 +15,17 @@ import {
   AlertTriangle,
   ChevronDown,
   Tag,
+  Phone,
+  MessageCircle,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import SafeProductImage from './SafeProductImage';
 import UpiQrPaymentBox from './UpiQrPaymentBox';
 import {
   DEFAULT_DESIGN_CONFIG,
+  DEFAULT_LEGAL_CONFIG,
   FONT_STYLE_OPTIONS,
   ORDER_STAGES,
   PRINT_COLOR_OPTIONS,
@@ -125,14 +130,22 @@ function CartModalContent({
   const [upiProofImage, setUpiProofImage] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
+  const [priceInquiryOpen, setPriceInquiryOpen] = useState(false);
+  const [phoneCopied, setPhoneCopied] = useState(false);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (priceInquiryOpen) {
+          setPriceInquiryOpen(false);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose]);
+  }, [onClose, priceInquiryOpen]);
 
   const freeShippingThreshold = designConfig.freeShippingAbove || 999;
   const checkoutPaused = !designConfig.shopOpen && designConfig.pauseCheckoutWhenClosed;
@@ -155,6 +168,32 @@ function CartModalContent({
   // Inclusive 12% GST breakdown for Indian tax invoice
   const taxableValue = Math.round(total / 1.12);
   const gstAmount = Math.max(0, total - taxableValue);
+
+  const shopkeeperPhoneDisplay =
+    designConfig.shopkeeperPhone?.trim() || DEFAULT_LEGAL_CONFIG.supportPhone;
+  const shopkeeperTelHref = `tel:${shopkeeperPhoneDisplay.replace(/[^\d+]/g, '')}`;
+  const shopkeeperWaDigits = (
+    designConfig.shopkeeperWhatsApp?.trim() || shopkeeperPhoneDisplay
+  ).replace(/\D/g, '');
+  const activeSummaryTotal = confirmedOrder ? confirmedOrder.total : total;
+  const activeSummaryItems = confirmedOrder
+    ? confirmedOrder.items.map((it) => `${it.quantity}x ${it.name}`).join(', ')
+    : items.map((it) => `${it.quantity}x ${it.product.name}`).join(', ');
+  const activeOrderRefText = confirmedOrder ? ` (Order #${confirmedOrder.orderId})` : '';
+  const whatsappInquiryText = encodeURIComponent(
+    `Hello True Colors, I am looking at ${activeSummaryItems || 'an order'}${activeOrderRefText} priced at ${formatINR(activeSummaryTotal)}. Could we discuss the price?`
+  );
+  const shopkeeperWhatsAppHref = `https://wa.me/${shopkeeperWaDigits || '917514028840'}?text=${whatsappInquiryText}`;
+
+  const handleCopyShopkeeperPhone = async () => {
+    try {
+      await navigator.clipboard.writeText(shopkeeperPhoneDisplay);
+    } catch {
+      // Ignore clipboard failure
+    }
+    setPhoneCopied(true);
+    window.setTimeout(() => setPhoneCopied(false), 1800);
+  };
 
   const handleApplyPromo = (e: React.FormEvent) => {
     e.preventDefault();
@@ -240,6 +279,7 @@ function CartModalContent({
       discount,
       shipping,
       total,
+      originalTotal: total,
       gstBreakdown: {
         taxableValue,
         gstRate: 12,
@@ -423,7 +463,7 @@ function CartModalContent({
                             {pricing.discountPct > 0 && (
                               <span className="text-[#0F766E] font-semibold">
                                 {' '}
-                                · Bulk {pricing.discountPct}% off
+                                · Multi-Pack {pricing.discountPct}% off
                               </span>
                             )}
                           </p>
@@ -507,7 +547,7 @@ function CartModalContent({
                       </div>
                       {totalBulkSavings > 0 && (
                         <div className="flex justify-between text-[#0F766E] text-xs font-medium">
-                          <dt>Bulk Savings</dt>
+                          <dt>Multi-Pack Savings</dt>
                           <dd className="font-mono tabular-nums">-{formatINR(totalBulkSavings)}</dd>
                         </div>
                       )}
@@ -626,13 +666,23 @@ function CartModalContent({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setStep('checkout')}
-                    className="tactile-btn w-full min-h-[46px] py-3 px-5 text-xs font-bold text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer"
-                  >
-                    Continue to Checkout · {formatINR(total)}
-                  </button>
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setStep('checkout')}
+                      className="tactile-btn w-full min-h-[46px] py-3 px-5 text-xs font-bold text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer"
+                    >
+                      Continue to Checkout · {formatINR(total)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPriceInquiryOpen(true)}
+                      className="w-full py-2 px-4 text-xs font-bold text-[#172554] bg-[#F7F5EE] hover:bg-[#D9F238] border border-[#111827] rounded-full transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>Not satisfied with the price?</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -895,17 +945,28 @@ function CartModalContent({
                 )}
               </div>
 
-              <button
-                type="submit"
-                disabled={checkoutPaused}
-                className="tactile-btn w-full min-h-[48px] py-3.5 px-5 text-xs font-bold text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {checkoutPaused
-                  ? 'Shop Currently Closed'
-                  : paymentMethod === 'upi'
-                    ? `Submit UTR & Place Order · ${formatINR(total)}`
-                    : `Place COD Order · ${formatINR(total)}`}
-              </button>
+              <div className="space-y-2.5">
+                <button
+                  type="submit"
+                  disabled={checkoutPaused}
+                  className="tactile-btn w-full min-h-[48px] py-3.5 px-5 text-xs font-bold text-[#F7F5EE] bg-[#172554] hover:bg-[#0F766E] rounded-full cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {checkoutPaused
+                    ? 'Shop Currently Closed'
+                    : paymentMethod === 'upi'
+                      ? `Submit UTR & Place Order · ${formatINR(total)}`
+                      : `Place COD Order · ${formatINR(total)}`}
+                </button>
+                <button
+                  type="button"
+                  data-testid="not-satisfied-price-btn"
+                  onClick={() => setPriceInquiryOpen(true)}
+                  className="w-full py-2.5 px-4 text-xs font-extrabold text-[#111827] bg-[#F7F5EE] hover:bg-[#D9F238] border-2 border-[#111827] rounded-full transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  <Phone className="w-3.5 h-3.5 text-[#0F766E]" />
+                  <span>Not satisfied with the price?</span>
+                </button>
+              </div>
             </div>
           </form>
         )}
@@ -987,13 +1048,121 @@ function CartModalContent({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-full py-2 text-xs font-semibold text-[#475569] hover:text-[#111827] cursor-pointer"
+            <div className="flex flex-col items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPriceInquiryOpen(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F766E] hover:underline cursor-pointer"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>Want to discuss a discount with the shopkeeper?</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full py-2 text-xs font-semibold text-[#475569] hover:text-[#111827] cursor-pointer"
+              >
+                Continue Shopping
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Inline Popup: Contact the Shopkeeper ("Not satisfied with the price?") */}
+        {priceInquiryOpen && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="contact-shopkeeper-title"
+            data-testid="contact-shopkeeper-popup"
+            onClick={() => setPriceInquiryOpen(false)}
+            className="absolute inset-0 z-30 bg-[#0F172A]/75 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-[#F7F5EE] border-2 border-[#111827] rounded-2xl shadow-[6px_6px_0px_#D9F238] overflow-hidden"
             >
-              Continue Shopping
-            </button>
+              <div className="px-5 py-3.5 bg-[#172554] text-[#F7F5EE] border-b-2 border-[#111827] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Phone className="w-4 h-4 text-[#D9F238]" />
+                  <h3
+                    id="contact-shopkeeper-title"
+                    className="font-display text-base font-extrabold"
+                  >
+                    Contact the Shopkeeper
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPriceInquiryOpen(false)}
+                  aria-label="Close contact shopkeeper popup"
+                  className="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <p className="text-xs sm:text-sm text-[#334155] leading-relaxed">
+                  Not satisfied with the listed price of{' '}
+                  <strong className="font-mono text-[#111827]">
+                    {formatINR(activeSummaryTotal)}
+                  </strong>
+                  ? Call or message our shopkeeper directly to discuss a custom deal.
+                </p>
+
+                <div className="p-3.5 rounded-xl bg-white border-2 border-[#111827] flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] font-mono uppercase tracking-wider text-[#64748B]">
+                      Shopkeeper Direct Number
+                    </p>
+                    <p className="font-mono text-base font-extrabold text-[#111827]">
+                      {shopkeeperPhoneDisplay}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyShopkeeperPhone()}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#F7F5EE] hover:bg-[#D9F238] border border-[#111827] text-xs font-bold text-[#111827] cursor-pointer"
+                  >
+                    {phoneCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#0F766E]" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <a
+                    href={shopkeeperTelHref}
+                    className="tactile-btn inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-full bg-[#172554] hover:bg-[#0F766E] text-[#F7F5EE] text-xs font-extrabold"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>Call Shopkeeper</span>
+                  </a>
+                  <a
+                    href={shopkeeperWhatsAppHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="tactile-btn inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-full bg-[#D9F238] hover:bg-[#E5FA60] text-[#111827] text-xs font-extrabold"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Message Shopkeeper</span>
+                  </a>
+                </div>
+
+                <p className="text-[11px] text-[#475569] bg-white border border-[#CBD5E1] rounded-xl p-3 leading-relaxed">
+                  <strong>How discounts work:</strong> You can place your order at the current price (Cash on Delivery works great while discussing). Once agreed, the shopkeeper can lower your order price right from their panel and your exact <strong>% OFF</strong> discount will appear live in <em>My Orders</em> and <em>Track Order</em>.
+                </p>
+              </div>
+            </div>
           </div>
         )}
       </motion.div>

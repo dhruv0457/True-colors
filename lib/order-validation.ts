@@ -145,6 +145,7 @@ export function validateAndSanitizeIncomingOrder(raw: unknown): ValidatedOrderRe
     discount,
     shipping,
     total,
+    originalTotal: total,
     gstBreakdown: {
       taxableValue,
       gstRate: 12,

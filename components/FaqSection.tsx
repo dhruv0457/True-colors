@@ -16,29 +16,30 @@ interface FaqSectionProps {
 }
 
 export default function FaqSection({
-  bulkOfferPercent = 24,
+  bulkOfferPercent: _bulkOfferPercent,
   deliveryDaysLabel = 'Same Day',
   deliveryDaysSubtext = 'Gwalior delivery (Mon–Sat)',
   freeShippingAbove = 999,
 }: FaqSectionProps) {
+  void _bulkOfferPercent;
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   const faqs: FaqItem[] = [
     {
       q: 'Why do Stationery, Print Studio, and Gifts have separate carts?',
-      a: 'Most customers come for one thing at a time — like bulk paper for a coaching centre, printed T-shirts for an event, or a gift box. Keeping the carts separate stops order mix-ups, while your single True Colors login keeps your name, phone, and address ready in all three sections.',
+      a: 'Most customers visit for a specific need — everyday stationery, custom printed apparel or mugs, or a curated gift box. Separate carts keep each order clean and organized, while your single True Colors login keeps your name, phone, and address ready across all three stores.',
+    },
+    {
+      q: 'What if I am not satisfied with the price at checkout?',
+      a: 'Click the "Not satisfied with the price?" button right on the checkout screen to call or message our shopkeeper directly. You can place your order and talk to our shopkeeper — if we agree on a special discount, the shopkeeper can lower your order price directly and your exact % OFF savings will show live on your order.',
     },
     {
       q: 'How does Direct UPI payment work without extra gateway fees?',
       a: 'At checkout, pick Direct UPI to scan our QR code with Google Pay, PhonePe, Paytm, or BHIM. Once you pay, enter the 12-digit UTR number from your receipt. Our shop matches the UTR with our bank message and approves your order right away — with zero extra fee.',
     },
     {
-      q: 'How much can I save on bulk paper and office orders?',
-      a: `Open any item and check the Bulk Calculator before adding to cart. Buying 5 to 25 reams (2,500+ sheets) unlocks up to ${bulkOfferPercent}% off compared to single-pack rates, and you get a proper GST bill with every order.`,
-    },
-    {
-      q: 'Do you give GST bills for schools, coaching centres, and offices?',
-      a: 'Yes. Every order comes with a GST invoice showing our Madhya Pradesh GSTIN (23AABCT4821K1Z5) and item HSN codes so schools, coaching institutes, and businesses can claim Input Tax Credit.',
+      q: 'Do you provide GST bills for personal, school, and office orders?',
+      a: 'Yes. Every order comes with a GST invoice showing our Madhya Pradesh GSTIN (23AABCT4821K1Z5) and item HSN codes for clean accounting and Input Tax Credit.',
     },
     {
       q: 'How fast do you deliver in Gwalior and across India?',
@@ -65,8 +66,8 @@ export default function FaqSection({
               Quick answers before you order
             </h2>
             <p className="mt-3 text-sm text-[#4B5563] leading-relaxed">
-              Clear details on Direct UPI, Cash on Delivery, GST bills, bulk paper rates,
-              and local Gwalior delivery.
+              Clear details on Direct UPI, Cash on Delivery, GST bills, shopkeeper price
+              inquiries, and local Gwalior delivery.
             </p>
           </div>
 

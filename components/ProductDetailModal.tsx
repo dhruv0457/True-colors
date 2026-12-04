@@ -733,9 +733,15 @@ function ProductDetailModalContent({
                     </div>
                   </>
                 ) : (
-                  <p className="text-sm text-[#991B1B] font-semibold">
-                    Currently out of stock.
-                  </p>
+                  <div
+                    role="alert"
+                    className="p-3.5 rounded-xl bg-[#FEF2F2] border-2 border-[#DC2626] text-xs sm:text-sm text-[#991B1B]"
+                  >
+                    <p className="font-extrabold">Currently Out of Stock</p>
+                    <p className="mt-0.5 text-xs text-[#7F1D1D]">
+                      This item is temporarily unavailable and cannot be ordered right now. Check back soon or explore similar products in our store.
+                    </p>
+                  </div>
                 )}
 
                 <p className="text-xs text-[#64748B]">

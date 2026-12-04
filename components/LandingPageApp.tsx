@@ -162,11 +162,11 @@ interface PopularCategoryShortcut {
 const POPULAR_SEARCH_CATEGORIES: PopularCategoryShortcut[] = [
   {
     id: 'cat-bulk-paper',
-    label: 'Bulk A4 Paper & Reams',
+    label: 'A4 Paper & Office Supplies',
     department: 'stationery',
     query: 'Paper',
     href: '/stationery?filter=bulk',
-    matchSubcategory: 'Bulk Paper',
+    matchSubcategory: 'Copier & Exam Paper',
   },
   {
     id: 'cat-notebooks',
@@ -225,13 +225,13 @@ const STORE_PORTAL_CARDS: {
     key: 'stationery',
     imageKey: 'notebooks',
     eyebrow: 'Store 01 · Royal Indigo',
-    title: 'Stationery & Bulk Paper',
+    title: 'Stationery Store',
     summary:
-      '120gsm notebooks, smooth everyday pens, desk supplies, and bright A4 copier paper reams with clear 500 vs 2,500+ sheet pricing.',
+      '120gsm linen notebooks, smooth writing instruments, desk organizers, and crisp A4 copier sheets for students, homes, and offices.',
     highlights: [
-      'Live bulk rate calculator for paper & packs',
-      'Built for schools, coaching centres & offices',
-      'Separate stationery cart with GST billing',
+      'Handpicked archival notebooks, pens & desk organizers',
+      'Direct Gwalior counter pricing with transparent MRP',
+      'Dedicated stationery cart with GST billing',
     ],
     accentBg: '#1E40AF',
     accentText: '#1E40AF',
@@ -1447,25 +1447,25 @@ export default function LandingPageApp() {
                 </Link>
               </div>
 
-              {/* Trust & Live Offer Metrics Strip */}
+              {/* Honest Store Pillars Strip */}
               <div className="pt-4 grid grid-cols-2 sm:grid-cols-4 gap-3.5 sm:gap-4 border-t border-white/15">
                 <div>
-                  <p className="font-display text-xl sm:text-2xl font-extrabold text-[#D9F238] tabular-nums">
-                    18,400+
+                  <p className="font-display text-xl sm:text-2xl font-extrabold text-[#D9F238]">
+                    3 Stores
                   </p>
-                  <p className="text-xs text-[#CBD5E1] mt-0.5">Orders Delivered</p>
+                  <p className="text-xs text-[#CBD5E1] mt-0.5">Stationery · Print · Gifts</p>
                 </div>
                 <div>
-                  <p className="font-display text-xl sm:text-2xl font-extrabold text-white tabular-nums">
-                    4.9★
+                  <p className="font-display text-xl sm:text-2xl font-extrabold text-white">
+                    0% Fee UPI
                   </p>
-                  <p className="text-xs text-[#CBD5E1] mt-0.5">Customer Rating</p>
+                  <p className="text-xs text-[#CBD5E1] mt-0.5">Direct QR &amp; Cash on Delivery</p>
                 </div>
                 <div>
-                  <p className="font-display text-xl sm:text-2xl font-extrabold text-[#F5C6D6] tabular-nums">
-                    Up to {design.bulkOfferPercent}%
+                  <p className="font-display text-xl sm:text-2xl font-extrabold text-[#F5C6D6]">
+                    GST Bills
                   </p>
-                  <p className="text-xs text-[#CBD5E1] mt-0.5">Bulk Paper &amp; Print Off</p>
+                  <p className="text-xs text-[#CBD5E1] mt-0.5">Valid MP GSTIN Invoices</p>
                 </div>
                 <div>
                   <p className="font-display text-xl sm:text-2xl font-extrabold text-white leading-tight">
@@ -1527,7 +1527,7 @@ export default function LandingPageApp() {
               Three Focused Stores, One Account
             </h2>
             <p className="mt-3 text-sm sm:text-base text-[#4B5563] leading-relaxed">
-              Office paper orders shouldn&apos;t get mixed up with custom T-shirts or wedding gifts.
+              Everyday stationery shouldn&apos;t get mixed up with custom printed apparel or festive gifts.
               Each store keeps its own cart, filters, and order tracker while sharing your saved address.
             </p>
           </div>
@@ -1615,7 +1615,7 @@ export default function LandingPageApp() {
 
       {/* Between-Section Live Offer Strip #1 */}
       <MidSectionPromoBar
-        eyebrow={`Bulk Paper Offer · Up to ${design.bulkOfferPercent}% Off`}
+        eyebrow="Stationery Essentials · Gwalior Desk"
         title={design.bulkOfferStripTitle}
         ctaLabel={design.bulkOfferStripCta}
         targetStore="stationery"
@@ -1750,12 +1750,12 @@ export default function LandingPageApp() {
                 True Colors, City Centre, Gwalior
               </h2>
               <p className="text-sm sm:text-base text-[#4B5563] leading-relaxed">
-                Drop by our shop in Lashkar to feel paper samples, place urgent school or
-                coaching bulk orders, or pick up custom printed T-shirts and gift boxes directly.
+                Drop by our shop in Lashkar to inspect notebooks and pens in person, review custom
+                print proofs, or pick up ready-to-gift hampers directly.
               </p>
               <div className="pt-2 flex flex-wrap gap-3">
                 <a
-                  href={`tel:${legal.supportPhone.replace(/\s+/g, '')}`}
+                  href={`tel:${(design.shopkeeperPhone || legal.supportPhone).replace(/\s+/g, '')}`}
                   className="tactile-btn inline-flex items-center gap-2 px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider bg-[#172554] text-[#F7F5EE] hover:bg-[#0F766E] rounded-full"
                 >
                   <Phone className="w-3.5 h-3.5" />
@@ -1766,7 +1766,7 @@ export default function LandingPageApp() {
                   className="tactile-btn inline-flex items-center gap-2 px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] hover:bg-white rounded-full"
                 >
                   <Mail className="w-3.5 h-3.5" />
-                  <span>Bulk Quote Email</span>
+                  <span>Email Our Store</span>
                 </a>
               </div>
             </div>

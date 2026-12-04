@@ -96,6 +96,7 @@ export interface Product {
   giftType?: GiftSubType;
   price: number;
   originalPrice?: number;
+  costPrice?: number;
   rating: number;
   reviewCount: number;
   image: StaticImageData | string;
@@ -203,6 +204,8 @@ export interface StorefrontDesignConfig {
   deliveryDaysLabel: string;
   deliveryDaysSubtext: string;
   freeShippingAbove: number;
+  shopkeeperPhone?: string;
+  shopkeeperWhatsApp?: string;
   upi: UpiPaymentConfig;
 }
 
@@ -214,17 +217,19 @@ export const DEFAULT_DESIGN_CONFIG: StorefrontDesignConfig = {
   heroLocationLine: 'City Centre, Lashkar, Gwalior · Pan-India Delivery',
   heroHeadline: 'Stationery, Custom Printing & Gifts from Gwalior',
   heroSubtext:
-    'Welcome to True Colors. Order bulk exam paper and notebooks, print custom tees, mugs, and visiting cards, or pick ready-made gift boxes — all with one login and direct shop pricing.',
+    'Welcome to True Colors. Shop everyday stationery and notebooks, print custom tees, mugs, and visiting cards, or pick curated gift boxes — all with one login and direct shop pricing.',
   primaryCtaLabel: 'Shop Stationery',
   secondaryCtaLabel: 'Print Studio',
   giftsCtaLabel: 'Browse Gifts',
-  bulkOfferPercent: 24,
+  bulkOfferPercent: 15,
   bulkOfferStripTitle:
-    'Buying 2,000+ sheets for coaching, school, or office? Save up to 24% on bulk paper packs.',
-  bulkOfferStripCta: 'Check Bulk Paper Rates',
+    'Everyday Stationery, Custom Print Studio & Curated Gift Boxes — direct from our Gwalior shop with GST billing.',
+  bulkOfferStripCta: 'Explore Stationery',
   deliveryDaysLabel: 'Same Day',
   deliveryDaysSubtext: 'Gwalior delivery (Mon–Sat)',
   freeShippingAbove: 999,
+  shopkeeperPhone: '+91 751 402 8840',
+  shopkeeperWhatsApp: '+91 98264 51190',
   upi: {
     mode: 'dynamic',
     upiId: 'truecolorsgwalior@okaxis',
@@ -275,20 +280,20 @@ export interface PromoConfig {
 
 export const DEFAULT_PROMO_CONFIG: PromoConfig = {
   tickerItems: [
-    'GWALIOR BULK PAPER FEST · SAVE UP TO 24% ON 2,000+ SHEETS & COACHING PACKS',
+    'TRUE COLORS GWALIOR · EVERYDAY STATIONERY, CUSTOM PRINT STUDIO & CURATED GIFTS',
     'SAME-DAY LOCAL DELIVERY IN GWALIOR · PAN-INDIA EXPRESS SHIPPING OVER ₹999',
-    'CUSTOM PRINT STUDIO · ZERO SETUP FEE ON COLLEGE TEES, MUGS & OFFICE CARDS',
-    'GST TAX INVOICE ON EVERY ORDER · UP TO 18% INPUT TAX CREDIT FOR INSTITUTIONS',
+    'CUSTOM PRINT STUDIO · ZERO SETUP FEE ON TEES, MUGS & VISITING CARDS',
+    'GST TAX INVOICE ON EVERY ORDER · DIRECT 0% FEE UPI & CASH ON DELIVERY',
     'READY-TO-GIFT HAMPERS & PERSONALIZED KEEPSAKES · FREE GIFT NOTE INCLUDED',
   ],
   banners: [
     {
       id: 'banner-bulk-paper',
-      badgeText: 'BULK PAPER OFFER · UP TO 24% OFF',
-      headline: 'Better Rates on 500 to 5,000+ A4 Sheets',
+      badgeText: 'STATIONERY STORE · STUDIO ESSENTIALS',
+      headline: 'Notebooks, Pens, Desk Gear & Everyday A4 Paper',
       subtext:
-        'Check per-ream rates live before you buy. Ideal for coaching centres, schools, and offices in Gwalior with GST bills.',
-      ctaLabel: 'See Stationery Rates',
+        'Crisp 120gsm journals, smooth fountain pens, desk organizers, and copier reams — direct from our Gwalior store with GST bills.',
+      ctaLabel: 'Browse Stationery',
       targetStore: 'stationery',
       accentBg: '#172554',
       active: true,
@@ -306,7 +311,7 @@ export const DEFAULT_PROMO_CONFIG: PromoConfig = {
     },
     {
       id: 'banner-gifts-sale',
-      badgeText: 'GIFTING DEALS · FLAT 15% OFF',
+      badgeText: 'GIFTING DEALS · CURATED HAMPERS',
       headline: 'Ready Gift Boxes & Custom Name Journals',
       subtext:
         'Pick a ready hamper or add a personal note on page one — packed neatly with ribbon.',
@@ -323,14 +328,13 @@ export const DEFAULT_PROMO_CONFIG: PromoConfig = {
       store: 'stationery',
       placement: 'big-banner',
       campaignType: 'flash-sale',
-      eyebrow: "Today's Lightning Deal · Stationery",
-      headline: 'Up to 24% Off Bulk A4 Copier Paper & Exam Reams',
+      eyebrow: 'Stationery Essentials · Gwalior Store',
+      headline: 'Archival Notebooks, Pens & Bright A4 Paper Packs',
       subtext:
-        'Lock in institutional rates for 2,000+ sheets with instant GST tax invoice and same-day Gwalior dispatch.',
-      ctaLabel: 'See Bulk Paper Deals',
+        'Everything for school, college, and office desks with GST tax invoices and same-day Gwalior dispatch.',
+      ctaLabel: 'Browse Paper & Packs',
       filterTarget: 'bulk',
       countdownHours: 2,
-      promoCode: 'BULK24',
       accentBg: '#1E40AF',
       active: true,
     },
@@ -354,11 +358,11 @@ export const DEFAULT_PROMO_CONFIG: PromoConfig = {
       store: 'stationery',
       placement: 'in-grid',
       campaignType: 'bulk-offer',
-      eyebrow: 'Flash Bulk Offer · Next 2 Hours',
-      headline: 'Ordering 5+ Reams or Notebooks? Instant Slab Discount Unlocked',
+      eyebrow: 'Multi-Pack Savings · Stationery',
+      headline: 'Ordering Multiple Notebooks or Reams? Save More Automatically',
       subtext:
-        'Tap any item to compare 500 vs 2,000 sheets live inside our built-in Bulk Calculator.',
-      ctaLabel: 'Filter Bulk Deals',
+        'Pick a single unit or multi-pack right on the product page with transparent per-unit pricing.',
+      ctaLabel: 'See Multi-Pack Offers',
       filterTarget: 'bulk',
       countdownHours: 2,
       accentBg: '#1E40AF',
@@ -541,9 +545,9 @@ export const STORE_THEMES: Record<Department, StoreThemeMeta> = {
     route: '/stationery',
     name: 'True Colors · Stationery Store',
     shortName: 'Stationery Store',
-    tagline: 'Notebooks, Pens, Desk Gear & Bulk Paper',
+    tagline: 'Notebooks, Pens, Desk Gear & Paper Packs',
     subtitle:
-      'Independent Stationery Store — precision paper packs, 120gsm journals, fountain pens, and instant bulk slab savings for students, offices, and institutions.',
+      'Independent Stationery Store — 120gsm journals, fountain pens, desk organizers, and bright A4 paper packs for students, professionals, and offices.',
     heroBg: 'bg-[#172554]',
     accentHex: '#1E40AF',
     accentSoftBg: 'bg-[#DBEAFE]',
@@ -557,9 +561,9 @@ export const STORE_THEMES: Record<Department, StoreThemeMeta> = {
     route: '/print',
     name: 'True Colors · Print Studio',
     shortName: 'Print Studio',
-    tagline: 'Custom Apparel, Mugs, Totes & Commercial Print',
+    tagline: 'Custom Apparel, Mugs, Totes & Visiting Cards',
     subtitle:
-      'Independent Print Studio — upload artwork or type live typography onto heavyweight tees, ceramic mugs, canvas totes, and business cards with instant bulk print quotes.',
+      'Independent Print Studio — upload artwork or type live typography onto heavyweight tees, ceramic mugs, canvas totes, and business cards with live print previews.',
     heroBg: 'bg-[#0F766E]',
     accentHex: '#0F766E',
     accentSoftBg: 'bg-[#CCFBF1]',
@@ -640,6 +644,11 @@ export interface OrderRecord {
   discount: number;
   shipping: number;
   total: number;
+  originalTotal?: number;
+  shopkeeperDiscountAmount?: number;
+  shopkeeperDiscountPercent?: number;
+  shopkeeperDiscountNote?: string;
+  priceAdjustedAt?: string;
   customer: {
     fullName: string;
     phone: string;
@@ -1359,10 +1368,10 @@ export const PRODUCTS: Product[] = [
   {
     id: 'bulk-a4-copier-exam-paper',
     sku: 'TC-ST-099',
-    name: 'True Colors Bright White A4 75gsm Copier & Exam Paper (Ream / Bulk)',
+    name: 'True Colors Bright White A4 75gsm Copier & Study Paper (500 Sheets)',
     department: 'stationery',
     departmentLabel: 'Stationery',
-    subcategory: 'Bulk Copier & Exam Paper',
+    subcategory: 'Paper & Reams',
     price: 295,
     originalPrice: 360,
     rating: 4.9,
@@ -1370,9 +1379,9 @@ export const PRODUCTS: Product[] = [
     image: heroStationeryImg,
     imagePresetKey: 'hero',
     shortDescription:
-      'Jam-free 75gsm high-brightness A4 sheets (500 sheets per ream) engineered for schools, coaching institutes, and offices — huge savings at 500 to 2,000+ sheets.',
+      'Jam-free 75gsm high-brightness A4 sheets (500 sheets per ream) for everyday home, study, and office printing.',
     description:
-      'Built for high-speed laser, inkjet, and duplex photocopying across Gwalior coaching hubs and corporate offices. Order a single 500-sheet ream or scale up to 4+ reams (2,000+ sheets) for automatic institutional bulk pricing with GST input tax credit.',
+      'Built for smooth laser, inkjet, and double-sided everyday printing at home, college, or office. Pick a single 500-sheet ream or multi-ream pack with GST billing and fast Gwalior delivery.',
     variants: {
       label: 'Paper Grade',
       options: ['75gsm (500 Sheets / Ream)', '80gsm Executive (500 Sheets)', '100gsm Presentation (250 Sheets)'],
@@ -1381,7 +1390,7 @@ export const PRODUCTS: Product[] = [
     dispatchTime: 'Same-day dispatch in Gwalior',
     inStock: true,
     stockCount: 2500,
-    tag: 'Bulk Best Seller',
+    tag: 'Everyday Essential',
     unitLabel: 'ream',
     badges: { bestSeller: true, recommended: true },
     bulkSlabs: [

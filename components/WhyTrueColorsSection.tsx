@@ -4,10 +4,13 @@ import Link from 'next/link';
 import {
   ShieldCheck,
   Truck,
-  Calculator,
+  Phone,
   Award,
   Sparkles,
   ArrowUpRight,
+  BookOpen,
+  Printer,
+  Gift,
 } from 'lucide-react';
 import { motion, MotionConfig } from 'motion/react';
 
@@ -17,28 +20,28 @@ const WHY_TRUE_COLORS_ITEMS = [
     icon: ShieldCheck,
     iconColor: '#0F766E',
     title: 'Proper GST Tax Bills',
-    body: 'Every order comes with a valid MP GSTIN bill so your office, school, or coaching centre can claim ITC easily.',
+    body: 'Every order comes with a valid MP GSTIN invoice for personal records, offices, and institutions.',
   },
   {
     id: 'delivery',
     icon: Truck,
     iconColor: '#1E40AF',
     title: 'Quick Gwalior & All-India Dispatch',
-    body: 'Orders placed before 4 PM leave our City Centre counter quickly, with free shipping on eligible cart totals.',
+    body: 'Orders placed before 4 PM leave our City Centre counter promptly, with free shipping above threshold.',
   },
   {
-    id: 'tier',
-    icon: Calculator,
+    id: 'direct',
+    icon: Phone,
     iconColor: '#701A75',
-    title: 'Clear Wholesale Slab Rates',
-    body: 'See the exact per-ream or per-piece price drop before you add to cart — no haggling or hidden charges.',
+    title: 'Direct Shopkeeper Support',
+    body: 'Have a question about pricing or customization? Call or message our shopkeeper right from checkout.',
   },
   {
     id: 'quality',
     icon: Award,
     iconColor: '#CA8A04',
     title: 'Checked Before Packing',
-    body: 'We check paper GSM, print sharpness, and gift wrapping by hand at our Gwalior shop before sealing the box.',
+    body: 'We check paper finish, print sharpness, and gift wrapping by hand at our Gwalior shop before sealing the box.',
   },
 ] as const;
 
@@ -66,12 +69,15 @@ const WHY_CARD_VARIANTS = {
 };
 
 interface WhyTrueColorsSectionProps {
-  bulkOfferPercent: number;
+  bulkOfferPercent?: number;
 }
 
 export default function WhyTrueColorsSection({
-  bulkOfferPercent,
+  // Prop retained for API compatibility
+  bulkOfferPercent: _bulkOfferPercent,
 }: WhyTrueColorsSectionProps) {
+  void _bulkOfferPercent;
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
@@ -84,15 +90,15 @@ export default function WhyTrueColorsSection({
             className="space-y-4"
           >
             <p className="text-xs font-mono font-bold uppercase tracking-[0.16em] text-[#1E40AF]">
-              Why Shop at True Colors · Direct Gwalior Rates
+              Why Shop at True Colors · Gwalior
             </p>
             <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-[#111827] [text-wrap:balance]">
-              Save More When You Buy in Bundles
+              Crafted Stationery, Custom Prints &amp; Thoughtful Gifts
             </h2>
             <p className="text-sm sm:text-base text-[#4B5563] leading-relaxed">
-              Running a coaching class in Lashkar, a school office, or a local business?
-              Our bulk calculator shows the exact per-ream price drop right on the product
-              page — up to {bulkOfferPercent}% off on bigger orders.
+              Whether you need a fresh notebook for your desk, a personalized mug or T-shirt,
+              or a ready-to-gift box for a celebration — True Colors brings all three together
+              with honest pricing and real local accountability.
             </p>
           </motion.div>
 
@@ -126,7 +132,7 @@ export default function WhyTrueColorsSection({
           </motion.div>
         </div>
 
-        {/* Interactive Comparison Card: 500 vs 2,000 vs 5,000 Sheets */}
+        {/* Three Focused Departments Showcase Card */}
         <motion.div
           initial={{ opacity: 0, y: 28 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -138,86 +144,74 @@ export default function WhyTrueColorsSection({
             <div className="px-6 py-4 bg-[#172554] text-[#F7F5EE] border-b-2 border-[#111827] flex items-center justify-between">
               <div>
                 <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#D9F238]">
-                  Live Example · 75 GSM Bright A4 Copier Paper
+                  True Colors · Three Dedicated Stores
                 </p>
                 <h3 className="font-display text-xl font-extrabold mt-0.5">
-                  Smart Bulk Slab Breakdown
+                  Everything You Need, Cleanly Organized
                 </h3>
               </div>
               <Sparkles className="w-6 h-6 text-[#D9F238]" />
             </div>
 
             <div className="p-4 sm:p-6 space-y-3.5">
-              <div className="p-3.5 sm:p-4 rounded-xl border-2 border-[#E2E8F0] bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
-                <div className="min-w-0">
-                  <p className="text-xs font-mono font-bold uppercase text-[#64748B]">
-                    Standard Pack
-                  </p>
-                  <p className="font-display text-base sm:text-lg font-extrabold text-[#111827]">
-                    1 Ream (500 Sheets)
-                  </p>
-                  <p className="text-xs text-[#4B5563]">Good for light home printing</p>
-                </div>
-                <div className="sm:text-right shrink-0">
-                  <p className="font-mono text-base sm:text-lg font-extrabold text-[#111827] tabular-nums">
-                    ₹340
-                  </p>
-                  <p className="text-[11px] font-mono text-[#64748B] tabular-nums">
-                    ₹340 / ream
-                  </p>
-                </div>
-              </div>
-
-              <div className="p-3.5 sm:p-4 rounded-xl border-2 border-[#111827] bg-[#D9F238]/35 shadow-[3px_3px_0px_#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
-                <div className="min-w-0">
-                  <span className="inline-block px-2 py-0.5 rounded bg-[#172554] text-[#D9F238] text-[10px] font-mono font-extrabold uppercase">
-                    Recommended Value · Save 10%
-                  </span>
-                  <p className="font-display text-base sm:text-lg font-extrabold text-[#111827] mt-1">
-                    5 Reams (2,500 Sheets)
-                  </p>
-                  <p className="text-xs text-[#111827] font-medium">
-                    Free express shipping unlocked + GST invoice
-                  </p>
-                </div>
-                <div className="sm:text-right shrink-0">
-                  <p className="font-mono text-base sm:text-lg font-extrabold text-[#0F766E] tabular-nums">
-                    ₹1,530
-                  </p>
-                  <p className="text-[11px] font-mono font-bold text-[#0F766E] tabular-nums">
-                    ₹306 / ream · Save ₹170
-                  </p>
-                </div>
-              </div>
-
-              <div className="p-3.5 sm:p-4 rounded-xl border-2 border-[#1E40AF] bg-[#EFF6FF] flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
-                <div className="min-w-0">
-                  <span className="inline-block px-2 py-0.5 rounded bg-[#1E40AF] text-white text-[10px] font-mono font-extrabold uppercase">
-                    Institutional Box · Save up to {bulkOfferPercent}%
-                  </span>
-                  <p className="font-display text-base sm:text-lg font-extrabold text-[#111827] mt-1">
-                    10–25 Reams (5,000+ Sheets)
-                  </p>
-                  <p className="text-xs text-[#4B5563]">
-                    Best for schools, coaching centres &amp; offices
-                  </p>
-                </div>
-                <div className="sm:text-right shrink-0">
-                  <p className="font-mono text-base sm:text-lg font-extrabold text-[#1E40AF] tabular-nums">
-                    From ₹258/ream
-                  </p>
-                  <p className="text-[11px] font-mono font-bold text-[#1E40AF] tabular-nums">
-                    Up to ₹2,050 saved
-                  </p>
-                </div>
-              </div>
-
               <Link
                 href="/stationery"
-                className="tactile-btn w-full min-h-[44px] py-3 px-5 rounded-full bg-[#172554] hover:bg-[#1E40AF] text-[#F7F5EE] text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 mt-2 text-center"
+                className="group p-3.5 sm:p-4 rounded-xl border-2 border-[#1E40AF] bg-[#EFF6FF] hover:bg-[#DBEAFE] transition-colors flex items-center justify-between gap-3"
               >
-                <span>Try Live Calculator in Stationery Store</span>
-                <ArrowUpRight className="w-4 h-4 shrink-0" />
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-lg bg-[#1E40AF] text-white flex items-center justify-center shrink-0">
+                    <BookOpen className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-display text-base font-extrabold text-[#111827]">
+                      Stationery Store
+                    </p>
+                    <p className="text-xs text-[#4B5563]">
+                      Linen notebooks, smooth fountain pens, desk organizers &amp; crisp A4 paper.
+                    </p>
+                  </div>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-[#1E40AF] shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              </Link>
+
+              <Link
+                href="/print"
+                className="group p-3.5 sm:p-4 rounded-xl border-2 border-[#0F766E] bg-[#F0FDFA] hover:bg-[#CCFBF1] transition-colors flex items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-lg bg-[#0F766E] text-white flex items-center justify-center shrink-0">
+                    <Printer className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-display text-base font-extrabold text-[#111827]">
+                      Custom Print Studio
+                    </p>
+                    <p className="text-xs text-[#4B5563]">
+                      Live preview custom text &amp; logos on T-shirts, mugs, totes, and visiting cards.
+                    </p>
+                  </div>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-[#0F766E] shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              </Link>
+
+              <Link
+                href="/gifts"
+                className="group p-3.5 sm:p-4 rounded-xl border-2 border-[#701A75] bg-[#FDF2F8] hover:bg-[#FCE7F3] transition-colors flex items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-lg bg-[#701A75] text-white flex items-center justify-center shrink-0">
+                    <Gift className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-display text-base font-extrabold text-[#111827]">
+                      Gifts Store
+                    </p>
+                    <p className="text-xs text-[#4B5563]">
+                      Ready-to-gift hampers &amp; engraved keepsakes with complimentary 300gsm note cards.
+                    </p>
+                  </div>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-[#701A75] shrink-0 group-hover:translate-x-0.5 transition-transform" />
               </Link>
             </div>
           </div>
