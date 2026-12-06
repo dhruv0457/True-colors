@@ -1,0 +1,15 @@
+node_modules
+.next
+.open-next
+.wrangler
+.git
+.gitignore
+.playwright-cli
+.env
+.env.*
+!.env.example
+.dev.vars
+coverage
+npm-debug.log*
+*.log
+*.test.ts

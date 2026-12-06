@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "true-colors-shop",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2025-05-05",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public"
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "true-colors-shop"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "DEPLOY_TARGET": "cloudflare",
+    "NEXT_IMAGE_UNOPTIMIZED": "true"
+  }
+  // Configure sensitive secrets via Wrangler (never commit values here):
+  //   npx wrangler secret put SHOPKEEPER_PASSCODE
+  //   npx wrangler secret put SESSION_SECRET
+  //   npx wrangler secret put GEMINI_API_KEY
+}

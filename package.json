@@ -2,17 +2,24 @@
   "name": "ai-studio-applet",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "clean": "next clean"
+    "clean": "next clean",
+    "cf:build": "DEPLOY_TARGET=cloudflare opennextjs-cloudflare build",
+    "cf:preview": "DEPLOY_TARGET=cloudflare opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "cf:deploy": "DEPLOY_TARGET=cloudflare opennextjs-cloudflare build && opennextjs-cloudflare deploy"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@google/genai": "^3.6.1",
     "@hookform/resolvers": "^5.2.1",
+    "@noble/post-quantum": "^0.7.1",
     "@types/qrcode": "^1.5.6",
     "autoprefixer": "^10.4.21",
     "class-variance-authority": "^0.7.1",
@@ -28,6 +35,7 @@
     "tailwind-merge": "^3.3.1"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "^1.20.20",
     "@tailwindcss/postcss": "4.1.11",
     "@tailwindcss/typography": "^0.5.19",
     "@types/node": "^20",

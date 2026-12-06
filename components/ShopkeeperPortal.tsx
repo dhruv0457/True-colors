@@ -5,8 +5,13 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { validatePasscodeInput } from '@/lib/shopkeeper-commerce';
+import { clearCachedPqcHandshake, sealPayloadWithPqc } from '@/lib/pqc-client';
+import { retryDynamicImport } from '@/lib/chunk-retry';
+import BrandLogo from './BrandLogo';
 
-const ShopkeeperHub = dynamic(() => import('./ShopkeeperHub'), {
+const ShopkeeperHub = dynamic(
+  () => retryDynamicImport(() => import('./ShopkeeperHub')),
+  {
   ssr: false,
   loading: () => (
     <div className="min-h-screen bg-[#F7F5EE] text-[#111827] flex items-center justify-center">
@@ -106,8 +111,17 @@ export default function ShopkeeperPortal() {
         tokenToUse = await fetchAuthStatus();
       }
 
-      const sendRequest = async (tok: string) =>
-        fetch('/api/shopkeeper/auth', {
+      const sendRequest = async (tok: string, forceRefreshKey = false) => {
+        const authPayload = {
+          action: authMode === 'setup' ? 'setup' : 'login',
+          passcode: passcodeInput,
+        };
+        const sealed = await sealPayloadWithPqc(
+          authPayload,
+          'shopkeeper-auth',
+          forceRefreshKey
+        );
+        return fetch('/api/shopkeeper/auth', {
           method: 'POST',
           credentials: 'same-origin',
           headers: {
@@ -115,17 +129,16 @@ export default function ShopkeeperPortal() {
             'X-CSRF-Token': tok,
             'X-Requested-With': 'XMLHttpRequest',
           },
-          body: JSON.stringify({
-            action: authMode === 'setup' ? 'setup' : 'login',
-            passcode: passcodeInput,
-          }),
+          body: JSON.stringify(sealed ? { pqcEnvelope: sealed.envelope } : authPayload),
         });
+      };
 
-      let res = await sendRequest(tokenToUse);
-      if (res.status === 403) {
+      let res = await sendRequest(tokenToUse, false);
+      if (res.status === 403 || res.status === 400) {
+        clearCachedPqcHandshake();
         const refreshed = await fetchAuthStatus();
         if (refreshed) {
-          res = await sendRequest(refreshed);
+          res = await sendRequest(refreshed, true);
         }
       }
 
@@ -199,19 +212,23 @@ export default function ShopkeeperPortal() {
 
   if (!authenticated) {
     return (
-      <div className="min-h-screen bg-[#172554] text-[#F7F5EE] flex items-center justify-center p-4">
-        <div className="w-full max-w-[440px] bg-[#F7F5EE] text-[#111827] border-2 border-[#111827] rounded-2xl shadow-[8px_8px_0px_#D9F238] overflow-hidden">
-          <div className="px-6 py-5 bg-[#0F172A] text-[#F7F5EE] border-b-2 border-[#111827] flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#D9F238]">
-                True Colors · Shopkeeper
-              </p>
-              <h1 className="font-display text-xl font-extrabold mt-0.5">
-                {authMode === 'setup' ? 'Create Shopkeeper Passcode' : 'Shopkeeper Sign In'}
-              </h1>
+      <div className="min-h-screen tc-prism-backdrop text-[#F7F5EE] flex items-center justify-center p-4">
+        <div className="w-full max-w-[448px] bg-[#F7F5EE] text-[#111827] border-2 border-[#111827] rounded-2xl shadow-[8px_8px_0px_#D9F238] overflow-hidden">
+          <div className="tc-prism-strip h-1.5 w-full" aria-hidden="true" />
+          <div className="px-6 py-5 bg-[#0F172A] text-[#F7F5EE] border-b-2 border-[#111827] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <BrandLogo size="md" priority />
+              <div className="min-w-0">
+                <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#D9F238]">
+                  True Colors Shop · Admin
+                </p>
+                <h1 className="font-display text-xl font-extrabold mt-0.5 truncate">
+                  {authMode === 'setup' ? 'Create Shopkeeper Passcode' : 'Shopkeeper Sign In'}
+                </h1>
+              </div>
             </div>
-            <span className="w-10 h-10 rounded-full bg-[#D9F238] text-[#111827] border-2 border-[#111827] flex items-center justify-center">
-              <Lock className="w-5 h-5" />
+            <span className="w-9 h-9 rounded-full bg-[#D9F238] text-[#111827] border-2 border-[#111827] flex items-center justify-center shrink-0">
+              <Lock className="w-4 h-4" />
             </span>
           </div>
 

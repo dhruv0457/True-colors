@@ -6,6 +6,7 @@ import {
 } from 'next/font/google';
 import './globals.css';
 import VisualEditsRuntime from '@/components/VisualEditsRuntime';
+import { resolveSiteUrl } from '@/lib/site-url';
 
 const bricolageGrotesque = Bricolage_Grotesque({
   subsets: ['latin'],
@@ -29,14 +30,10 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 function resolveMetadataBase(): URL | undefined {
-  const raw = process.env.APP_URL?.trim();
-  if (!raw || raw === 'MY_APP_URL') return undefined;
+  const origin = resolveSiteUrl();
+  if (!origin) return undefined;
   try {
-    const parsed = new URL(raw);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed;
-    }
-    return undefined;
+    return new URL(origin);
   } catch {
     return undefined;
   }
@@ -50,9 +47,13 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: resolveMetadataBase(),
-  title: 'True Colors — Stationery, Custom Print & Gifts from Gwalior',
+  title: 'True Colors Shop — Stationery, Custom Print & Gifts from Gwalior',
   description:
-    'True Colors Gwalior brings three dedicated stores under one login: Fine Stationery & Office Supplies, Custom Print Studio with live preview, and Curated & Custom Gifts across India.',
+    'True Colors Shop Gwalior brings three dedicated stores under one login: Fine Stationery & Office Supplies, Custom Print Studio with live preview, and Curated & Custom Gifts across India.',
+  icons: {
+    icon: '/assets/aistudio/image_5a10787e.png',
+    apple: '/assets/aistudio/image_5a10787e.png',
+  },
   alternates: {
     canonical: '/',
   },

@@ -1,5 +1,9 @@
 node_modules/
 .next/
+.open-next/
+.wrangler/
+.dev.vars
+.playwright-cli/
 coverage/
 .DS_Store
 *.log

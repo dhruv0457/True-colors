@@ -1,13 +1,22 @@
 import crypto from 'crypto';
 import type { NextRequest } from 'next/server';
+import { isAllowedRequestOrigin, resolveTrustedClientIp } from './site-url';
 
 interface RateLimitBucket {
   timestamps: number[];
 }
 
+interface AuthFailureRecord {
+  count: number;
+  lockedUntil: number;
+  lastAttemptAt: number;
+}
+
 interface SecurityGlobalState {
   csrfSecret: Buffer;
   rateBuckets: Map<string, RateLimitBucket>;
+  replayNonces: Map<string, number>;
+  authFailures: Map<string, AuthFailureRecord>;
 }
 
 const globalForSecurity = globalThis as unknown as {
@@ -22,23 +31,19 @@ function getSecurityState(): SecurityGlobalState {
         ? crypto.createHash('sha256').update(`csrf:${envSecret}`).digest()
         : crypto.randomBytes(32),
       rateBuckets: new Map<string, RateLimitBucket>(),
+      replayNonces: new Map<string, number>(),
+      authFailures: new Map<string, AuthFailureRecord>(),
     };
   }
   return globalForSecurity.__tcSecurityState;
 }
 
 /**
- * Extracts a normalized client identifier for per-IP rate limiting.
+ * Extracts a normalized client identifier for per-IP rate limiting across
+ * Cloudflare, Vercel, Netlify, Fly.io, and standard reverse proxies.
  */
 export function getClientIdentifier(req: NextRequest): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) {
-    const firstIp = forwarded.split(',')[0]?.trim();
-    if (firstIp) return firstIp;
-  }
-  const realIp = req.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
-  return 'local-client';
+  return resolveTrustedClientIp(req.headers);
 }
 
 /**
@@ -137,40 +142,10 @@ export function verifyCsrfToken(token: string | null | undefined): boolean {
 
 /**
  * Verifies same-origin request headers (Origin / Referer vs Host / X-Forwarded-Host)
- * to defend mutating API routes against cross-site request forgery.
+ * and optional ALLOWED_ORIGINS allowlist to defend mutating API routes against CSRF.
  */
 export function verifySameOrigin(req: NextRequest): boolean {
-  const hostHeader = (
-    req.headers.get('x-forwarded-host') ||
-    req.headers.get('host') ||
-    ''
-  )
-    .split(',')[0]
-    ?.trim()
-    .toLowerCase();
-
-  const origin = req.headers.get('origin')?.trim();
-  if (origin) {
-    try {
-      const originHost = new URL(origin).host.toLowerCase();
-      return Boolean(hostHeader && originHost === hostHeader);
-    } catch {
-      return false;
-    }
-  }
-
-  const referer = req.headers.get('referer')?.trim();
-  if (referer) {
-    try {
-      const refererHost = new URL(referer).host.toLowerCase();
-      return Boolean(hostHeader && refererHost === hostHeader);
-    } catch {
-      return false;
-    }
-  }
-
-  // Require explicit X-Requested-With fallback if neither Origin nor Referer is sent
-  return req.headers.get('x-requested-with') === 'XMLHttpRequest';
+  return isAllowedRequestOrigin(req.headers);
 }
 
 /**
@@ -181,3 +156,108 @@ export function escapeCsvCell(value: string | number | null | undefined): string
   const sanitized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return `"${sanitized.replace(/"/g, '""')}"`;
 }
+
+/**
+ * Single-use anti-replay nonce registry with automatic TTL expiration cleanup.
+ * Returns true if the nonce is fresh and recorded; false if already consumed (replay attempt).
+ */
+export function consumeReplayNonce(nonceKey: string, ttlMs = 10 * 60_000): boolean {
+  if (!nonceKey || nonceKey.length > 256) return false;
+  const state = getSecurityState();
+  const now = Date.now();
+
+  if (state.replayNonces.size > 1000) {
+    for (const [k, exp] of state.replayNonces.entries()) {
+      if (exp <= now) state.replayNonces.delete(k);
+    }
+  }
+
+  const existingExp = state.replayNonces.get(nonceKey);
+  if (existingExp && existingExp > now) {
+    return false;
+  }
+
+  state.replayNonces.set(nonceKey, now + ttlMs);
+  return true;
+}
+
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Recursively clones plain JSON objects while stripping prototype-pollution keys.
+ */
+export function stripDangerousKeys<T>(input: T, depth = 0): T {
+  if (depth > 16 || input === null || typeof input !== 'object') {
+    return input;
+  }
+  if (Array.isArray(input)) {
+    return input.map((item) => stripDangerousKeys(item, depth + 1)) as unknown as T;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    if (DANGEROUS_KEYS.has(k)) continue;
+    out[k] = stripDangerousKeys(v, depth + 1);
+  }
+  return out as T;
+}
+
+/**
+ * Strips null bytes and non-printable control characters from untrusted user text.
+ */
+export function sanitizePlainText(input: unknown, maxLength = 500): string {
+  if (typeof input !== 'string') return '';
+  return input
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLength);
+}
+
+/**
+ * Progressive brute-force lockout protection:
+ * Locks client key for 30s after 5 failed attempts, doubling up to 15 minutes.
+ */
+export function getAuthLockoutSeconds(bucketKey: string): number {
+  const state = getSecurityState();
+  const record = state.authFailures.get(bucketKey);
+  if (!record) return 0;
+  const remainingMs = record.lockedUntil - Date.now();
+  if (remainingMs <= 0) {
+    if (Date.now() - record.lastAttemptAt > 30 * 60_000) {
+      state.authFailures.delete(bucketKey);
+    }
+    return 0;
+  }
+  return Math.max(1, Math.ceil(remainingMs / 1000));
+}
+
+export function recordAuthFailure(bucketKey: string): {
+  attempts: number;
+  lockoutSeconds: number;
+} {
+  const state = getSecurityState();
+  const now = Date.now();
+  if (state.authFailures.size > 500) {
+    for (const [k, rec] of state.authFailures.entries()) {
+      if (now - rec.lastAttemptAt > 30 * 60_000) state.authFailures.delete(k);
+    }
+  }
+  const prev = state.authFailures.get(bucketKey);
+  const count = prev && now - prev.lastAttemptAt < 15 * 60_000 ? prev.count + 1 : 1;
+  let lockedUntil = 0;
+  if (count >= 5) {
+    const exponent = Math.min(5, count - 5);
+    const lockMs = Math.min(15 * 60_000, 30_000 * Math.pow(2, exponent));
+    lockedUntil = now + lockMs;
+  }
+  state.authFailures.set(bucketKey, { count, lockedUntil, lastAttemptAt: now });
+  return {
+    attempts: count,
+    lockoutSeconds: lockedUntil > now ? Math.ceil((lockedUntil - now) / 1000) : 0,
+  };
+}
+
+export function clearAuthFailures(bucketKey: string): void {
+  const state = getSecurityState();
+  state.authFailures.delete(bucketKey);
+}
+

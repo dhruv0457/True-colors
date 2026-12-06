@@ -247,21 +247,194 @@
   transition: none !important;
 }
 
+/* ============================================================================
+   True Colors Prism Kinetic System — GPU-Composited Flashy Studio Styling
+   Derived from the official 6-color logo spectrum:
+   Red #E01E26 · Blue #1D56A5 · Magenta #D81B60 · Orange #F57C00 · Violet #7B3FA1 · Green #009B4D
+   ============================================================================ */
+
+@keyframes tc-prism-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes tc-aurora-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(2.5%, -2%, 0) scale(1.06);
+    opacity: 0.92;
+  }
+}
+
+@keyframes tc-medallion-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) rotate(2deg);
+  }
+}
+
+.tc-prism-strip {
+  background: linear-gradient(
+    90deg,
+    #E01E26 0%,
+    #1D56A5 18%,
+    #D81B60 36%,
+    #F57C00 54%,
+    #7B3FA1 72%,
+    #009B4D 88%,
+    #E01E26 100%
+  );
+  background-size: 200% 100%;
+  animation: tc-prism-flow 6s linear infinite;
+}
+
+.tc-logo-halo {
+  background: conic-gradient(
+    from 0deg,
+    #E01E26,
+    #1D56A5,
+    #D81B60,
+    #F57C00,
+    #7B3FA1,
+    #009B4D,
+    #E01E26
+  );
+  box-shadow: 0 3px 12px rgba(29, 86, 165, 0.28), 0 0 0 1.5px #111827;
+  transition: transform 180ms cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 180ms ease;
+}
+
+@media (hover: hover) {
+  .tc-logo-halo:hover {
+    transform: scale(1.06) rotate(-3deg);
+    box-shadow: 0 6px 20px rgba(216, 27, 96, 0.36), 0 0 0 2px #111827;
+  }
+}
+
+.tc-prism-hero {
+  background:
+    radial-gradient(circle at 12% 18%, rgba(216, 27, 96, 0.32) 0%, transparent 44%),
+    radial-gradient(circle at 86% 14%, rgba(245, 124, 0, 0.28) 0%, transparent 42%),
+    radial-gradient(circle at 74% 88%, rgba(0, 155, 77, 0.26) 0%, transparent 44%),
+    radial-gradient(circle at 26% 90%, rgba(123, 63, 161, 0.34) 0%, transparent 46%),
+    linear-gradient(135deg, #090F26 0%, #131E4A 48%, #0C1538 100%);
+}
+
+.tc-prism-backdrop {
+  background:
+    radial-gradient(circle at 15% 20%, rgba(216, 27, 96, 0.3) 0%, transparent 45%),
+    radial-gradient(circle at 85% 80%, rgba(0, 155, 77, 0.26) 0%, transparent 45%),
+    radial-gradient(circle at 80% 15%, rgba(245, 124, 0, 0.24) 0%, transparent 42%),
+    linear-gradient(145deg, #090F26 0%, #172554 55%, #0D1636 100%);
+}
+
+.tc-hero-aurora {
+  background:
+    radial-gradient(ellipse 52% 44% at 22% 28%, rgba(29, 86, 165, 0.42), transparent 68%),
+    radial-gradient(ellipse 46% 42% at 82% 30%, rgba(216, 27, 96, 0.34), transparent 68%),
+    radial-gradient(ellipse 42% 38% at 54% 84%, rgba(217, 242, 56, 0.16), transparent 68%);
+  animation: tc-aurora-drift 10s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.tc-prism-text {
+  background: linear-gradient(
+    90deg,
+    #D9F238 0%,
+    #FFCA28 24%,
+    #FF6B9D 50%,
+    #60A5FA 76%,
+    #D9F238 100%
+  );
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: tc-prism-flow 7s linear infinite;
+}
+
+/* Glossy specular light-sweep shimmer on interactive CTAs */
+.tc-sheen {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.tc-sheen::after {
+  content: '';
+  position: absolute;
+  inset: -40% auto -40% -65%;
+  width: 45%;
+  background: linear-gradient(
+    112deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.48) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-120%, 0, 0) skewX(-20deg);
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+  z-index: 1;
+}
+
+@media (hover: hover) {
+  .tc-sheen:hover::after {
+    transform: translate3d(420%, 0, 0) skewX(-20deg);
+  }
+}
+
+.tc-float-badge {
+  animation: tc-medallion-float 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.tc-flash-card {
+  border: 2px solid #111827;
+  box-shadow: 6px 6px 0px #111827;
+  transition:
+    transform 160ms cubic-bezier(0.2, 0.9, 0.3, 1.2),
+    box-shadow 160ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+@media (hover: hover) {
+  .tc-flash-card:hover {
+    transform: translate3d(-3px, -5px, 0);
+    box-shadow: 10px 10px 0px #111827;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tc-marquee-track,
   .tc-banner-blink,
   .tc-banner-progress,
   .tc-mic-vibrate,
-  .tc-wave-bar {
+  .tc-wave-bar,
+  .tc-prism-strip,
+  .tc-hero-aurora,
+  .tc-prism-text,
+  .tc-float-badge {
     animation: none;
   }
   .tactile-card,
   .tactile-btn,
-  .tactile-btn-lime {
+  .tactile-btn-lime,
+  .tc-flash-card,
+  .tc-logo-halo,
+  .tc-sheen::after {
     transition: none;
   }
   .tactile-card:hover,
   .tactile-card:active,
+  .tc-flash-card:hover,
+  .tc-logo-halo:hover,
   .tactile-btn:hover:not(:disabled),
   .tactile-btn:active:not(:disabled),
   .tactile-btn-lime:hover:not(:disabled),

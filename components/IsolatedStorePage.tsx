@@ -10,7 +10,6 @@ import {
 } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import dynamic from 'next/dynamic';
 import {
   ArrowLeft,
   Search,
@@ -32,16 +31,15 @@ import {
   Heart,
 } from 'lucide-react';
 import ProductCard from './ProductCard';
-import type { OrderNotification } from './OrderAlertToast';
+import BrandLogo from './BrandLogo';
+import OrderAlertToast, { type OrderNotification } from './OrderAlertToast';
 import OrderNotificationBell from './OrderNotificationBell';
-
-const ProductDetailModal = dynamic(() => import('./ProductDetailModal'), { ssr: false });
-const CartCheckoutDrawer = dynamic(() => import('./CartCheckoutDrawer'), { ssr: false });
-const UserProfileModal = dynamic(() => import('./UserProfileModal'), { ssr: false });
-const OrderTrackerModal = dynamic(() => import('./OrderTrackerModal'), { ssr: false });
-const UnifiedLoginModal = dynamic(() => import('./UnifiedLoginModal'), { ssr: false });
-const OrderAlertToast = dynamic(() => import('./OrderAlertToast'), { ssr: false });
-const WishlistModal = dynamic(() => import('./WishlistModal'), { ssr: false });
+import ProductDetailModal from './ProductDetailModal';
+import CartCheckoutDrawer from './CartCheckoutDrawer';
+import UserProfileModal from './UserProfileModal';
+import OrderTrackerModal from './OrderTrackerModal';
+import UnifiedLoginModal from './UnifiedLoginModal';
+import WishlistModal from './WishlistModal';
 import {
   LiveSaleTicker,
   StoreBigHoardingCarousel,
@@ -74,6 +72,7 @@ import {
   openCustomerOrderTrackStream,
   submitOrderToServer,
 } from '@/lib/realtime-client';
+import { fetchPqcHandshake } from '@/lib/pqc-client';
 import { syncOrderCreateToFirestore } from '@/lib/firestore-sync';
 import {
   DEFAULT_CUSTOMER_PROFILE,
@@ -252,6 +251,11 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
             setBrowserAlertsEnabled(true);
           }
         }
+
+        // Pre-warm ML-KEM-768 public key bundle during browser idle so checkout encryption is instantaneous
+        scheduleIdleTask(() => {
+          void fetchPqcHandshake(false);
+        });
       }
       hydratedRef.current = true;
     });
@@ -1110,19 +1114,24 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
         variant={storeKey === 'printing' ? 'teal' : storeKey === 'gifts' ? 'lime' : 'dark'}
       />
 
+      {/* Chromatic Prism Signature Bar */}
+      <div className="tc-prism-strip h-1 w-full" aria-hidden="true" />
+
       {/* Dedicated Storefront Sticky Header (Compact 56px on mobile, <= 10% viewport height) */}
-      <header className="sticky top-0 z-40 bg-[#F7F5EE] md:bg-[#F7F5EE]/95 md:backdrop-blur-sm border-b-2 border-[#111827]">
-        <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-[70px] flex items-center justify-between gap-2 sm:gap-3">
-          {/* Left: Back to True Colors Landing + Store Identity */}
+      <header className="sticky top-0 z-40 bg-[#F7F5EE] md:bg-[#F7F5EE]/95 md:backdrop-blur-md border-b-2 border-[#111827]">
+        <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-[72px] flex items-center justify-between gap-2 sm:gap-3">
+          {/* Left: Back to True Colors Landing + Official BrandLogo + Store Identity */}
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <Link
               href="/"
-              className="inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-full bg-white border-2 border-[#111827] text-xs font-bold text-[#111827] hover:bg-[#D9F238] transition-colors shrink-0"
+              prefetch
+              className="inline-flex items-center justify-center gap-1.5 px-1.5 py-1 sm:pr-3 rounded-full bg-white border-2 border-[#111827] text-xs font-bold text-[#111827] hover:bg-[#D9F238] transition-colors shrink-0"
               title="Back to True Colors Landing Page"
               aria-label="Back to True Colors Home"
             >
-              <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              <span className="hidden sm:inline">True Colors</span>
+              <BrandLogo size="xs" ring={false} priority />
+              <ArrowLeft className="w-3.5 h-3.5 hidden sm:inline" />
+              <span className="hidden sm:inline font-extrabold">True Colors</span>
             </Link>
 
             <div className="flex items-center gap-2 min-w-0">

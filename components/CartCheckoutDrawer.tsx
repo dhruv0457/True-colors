@@ -183,7 +183,7 @@ function CartModalContent({
   const whatsappInquiryText = encodeURIComponent(
     `Hello True Colors, I am looking at ${activeSummaryItems || 'an order'}${activeOrderRefText} priced at ${formatINR(activeSummaryTotal)}. Could we discuss the price?`
   );
-  const shopkeeperWhatsAppHref = `https://wa.me/${shopkeeperWaDigits || '917514028840'}?text=${whatsappInquiryText}`;
+  const shopkeeperWhatsAppHref = `https://wa.me/${shopkeeperWaDigits || '918349007737'}?text=${whatsappInquiryText}`;
 
   const handleCopyShopkeeperPhone = async () => {
     try {

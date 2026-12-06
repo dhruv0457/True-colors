@@ -102,9 +102,13 @@ import {
 } from '@/lib/firestore-sync';
 import SafeProductImage from './SafeProductImage';
 import ShopkeeperAnalyticsSection from './ShopkeeperAnalyticsSection';
+import BrandLogo from './BrandLogo';
+import { retryDynamicImport } from '@/lib/chunk-retry';
 
 // Lazy-load the full-screen Visual Website Designer so initial /shopkeeper load stays ultra-fast
-const ShopkeeperDesignStudio = dynamic(() => import('./ShopkeeperDesignStudio'), {
+const ShopkeeperDesignStudio = dynamic(
+  () => retryDynamicImport(() => import('./ShopkeeperDesignStudio')),
+  {
   ssr: false,
   loading: () => (
     <div className="fixed inset-0 z-50 bg-[#0F172A] text-[#F7F5EE] flex items-center justify-center">
@@ -903,15 +907,14 @@ export default function ShopkeeperHub({
     <div className="min-h-screen bg-[#F7F5EE] text-[#111827] flex flex-col">
       {/* Top Shopkeeper Navigation Header */}
       <header className="sticky top-0 z-30 bg-[#0F172A] text-[#F7F5EE] border-b-2 border-[#111827]">
+        <div className="tc-prism-strip h-1 w-full" aria-hidden="true" />
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           {/* Brand */}
           <div className="flex items-center gap-2.5 min-w-0 shrink-0">
-            <span className="w-8 h-8 rounded-lg bg-[#D9F238] text-[#111827] border-2 border-[#111827] font-display font-extrabold text-xs flex items-center justify-center">
-              TC
-            </span>
+            <BrandLogo size="sm" priority />
             <div className="min-w-0">
               <p className="font-display text-sm font-extrabold leading-tight truncate">
-                True Colors
+                True Colors Shop
               </p>
               <p className="text-[11px] font-mono text-[#94A3B8] leading-tight">
                 Shopkeeper Hub

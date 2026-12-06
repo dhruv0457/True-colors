@@ -3,7 +3,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import dynamic from 'next/dynamic';
 import {
   ArrowUpRight,
   BookOpen,
@@ -28,37 +27,20 @@ import {
   Heart,
 } from 'lucide-react';
 import SafeProductImage from './SafeProductImage';
+import BrandLogo from './BrandLogo';
 import OrderNotificationBell from './OrderNotificationBell';
 import type { OrderNotification } from './OrderAlertToast';
-import type { LegalTabId } from './LegalPolicyModal';
+import LegalPolicyModal, { type LegalTabId } from './LegalPolicyModal';
+import WhyTrueColorsSection from './WhyTrueColorsSection';
+import FaqSection from './FaqSection';
+import UnifiedLoginModal from './UnifiedLoginModal';
+import OrderTrackerModal from './OrderTrackerModal';
+import WishlistModal from './WishlistModal';
 import {
   LiveSaleTicker,
   SaleBannerCarousel,
   MidSectionPromoBar,
 } from './PromoStripAndCarousel';
-
-const WhyTrueColorsSection = dynamic(() => import('./WhyTrueColorsSection'), {
-  ssr: false,
-  loading: () => <WhySectionSkeleton />,
-});
-const FaqSection = dynamic(() => import('./FaqSection'), {
-  ssr: false,
-  loading: () => (
-    <div className="max-w-[1360px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-14 min-h-[360px]" />
-  ),
-});
-const UnifiedLoginModal = dynamic(() => import('./UnifiedLoginModal'), {
-  ssr: false,
-});
-const OrderTrackerModal = dynamic(() => import('./OrderTrackerModal'), {
-  ssr: false,
-});
-const LegalPolicyModal = dynamic(() => import('./LegalPolicyModal'), {
-  ssr: false,
-});
-const WishlistModal = dynamic(() => import('./WishlistModal'), {
-  ssr: false,
-});
 import {
   DEFAULT_DESIGN_CONFIG,
   DEFAULT_LEGAL_CONFIG,
@@ -121,34 +103,6 @@ import {
   resolveSmartMatchedProducts,
   type SmartSearchResponse,
 } from '@/lib/smart-search-types';
-
-function WhySectionSkeleton() {
-  return (
-    <div
-      aria-hidden="true"
-      className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center min-h-[460px]"
-    >
-      <div className="lg:col-span-6 space-y-5">
-        <div className="space-y-3">
-          <div className="h-3 w-48 rounded bg-[#111827]/10" />
-          <div className="h-9 w-3/4 rounded-lg bg-[#111827]/10" />
-          <div className="h-4 w-full rounded bg-[#111827]/10" />
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-          {[0, 1, 2, 3].map((idx) => (
-            <div
-              key={idx}
-              className="h-32 rounded-2xl border-2 border-[#111827]/15 bg-white/70"
-            />
-          ))}
-        </div>
-      </div>
-      <div className="lg:col-span-6">
-        <div className="h-[380px] rounded-2xl border-2 border-[#111827]/15 bg-white/70" />
-      </div>
-    </div>
-  );
-}
 
 interface PopularCategoryShortcut {
   id: string;
@@ -301,12 +255,6 @@ export default function LandingPageApp() {
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Viewport-gated lazy mounting for below-the-fold heavy sections (Why True Colors & FAQ)
-  const [whySectionVisible, setWhySectionVisible] = useState(false);
-  const [faqSectionVisible, setFaqSectionVisible] = useState(false);
-  const whySentinelRef = useRef<HTMLElement | null>(null);
-  const faqSentinelRef = useRef<HTMLDivElement | null>(null);
-
   // Hydrate fast synchronous settings immediately via microtask, then decrypt orders & profile off the critical paint path
   useEffect(() => {
     let active = true;
@@ -401,39 +349,6 @@ export default function LandingPageApp() {
       window.removeEventListener('storage', onStorage);
       window.removeEventListener(WISHLIST_UPDATED_EVENT, onWishlistUpdated);
     };
-  }, []);
-
-  // Lazy-mount WhyTrueColorsSection & FaqSection only as the user approaches them
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (typeof IntersectionObserver === 'undefined') {
-      const fallback = globalThis.setTimeout(() => {
-        setWhySectionVisible(true);
-        setFaqSectionVisible(true);
-      }, 250);
-      return () => globalThis.clearTimeout(fallback);
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          if (entry.target === whySentinelRef.current) {
-            setWhySectionVisible(true);
-            observer.unobserve(entry.target);
-          } else if (entry.target === faqSentinelRef.current) {
-            setFaqSectionVisible(true);
-            observer.unobserve(entry.target);
-          }
-        }
-      },
-      { rootMargin: '280px 0px' }
-    );
-
-    if (whySentinelRef.current) observer.observe(whySentinelRef.current);
-    if (faqSentinelRef.current) observer.observe(faqSentinelRef.current);
-
-    return () => observer.disconnect();
   }, []);
 
   // Close global search dropdown on outside click or Escape
@@ -765,22 +680,23 @@ export default function LandingPageApp() {
           </div>
         )}
 
+        {/* Chromatic Prism Signature Top Accent Bar */}
+        <div className="tc-prism-strip h-1 w-full" aria-hidden="true" />
+
         {/* Live Scrolling Offers & Sale Ticker */}
         <LiveSaleTicker items={promo.tickerItems} variant="dark" />
 
       {/* Clean Responsive Landing Header — Crisp Mobile + Tablet + Laptop + PC */}
-      <header className="sticky top-0 z-40 bg-[#F7F5EE] md:bg-[#F7F5EE]/95 md:backdrop-blur-sm border-b-2 border-[#111827]">
+      <header className="sticky top-0 z-40 bg-[#F7F5EE] md:bg-[#F7F5EE]/95 md:backdrop-blur-md border-b-2 border-[#111827]">
         <div
           ref={searchBoxRef}
-          className="relative max-w-[1360px] mx-auto px-3.5 sm:px-6 lg:px-8"
+          className="relative max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8"
         >
-          <div className="h-14 sm:h-[70px] flex items-center justify-between gap-2 sm:gap-4 lg:gap-6">
-            {/* True Colors Brand Wordmark */}
-            <Link href="/" className="flex items-center gap-2 sm:gap-2.5 shrink-0 group">
-              <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#172554] border-2 border-[#111827] shadow-[3px_3px_0px_#D9F238] flex items-center justify-center font-display text-sm sm:text-lg font-extrabold text-[#D9F238] group-hover:scale-105 transition-transform">
-                TC
-              </span>
-              <span className="font-display text-lg sm:text-2xl font-extrabold tracking-tight text-[#111827] whitespace-nowrap leading-none">
+          <div className="h-14 sm:h-[72px] flex items-center justify-between gap-2 sm:gap-4 lg:gap-6">
+            {/* Official True Colors Shop Brand Emblem + Wordmark */}
+            <Link href="/" prefetch className="flex items-center gap-2 sm:gap-2.5 shrink-0 group">
+              <BrandLogo size="sm" priority className="!w-9 !h-9 sm:!w-10 sm:!h-10" />
+              <span className="font-display text-base sm:text-2xl font-extrabold tracking-tight text-[#111827] whitespace-nowrap leading-none">
                 True Colors
               </span>
             </Link>
@@ -876,7 +792,7 @@ export default function LandingPageApp() {
             </nav>
 
             {/* Right Utility Actions: Mobile Search Toggle + Notification Bell + Track + Sign In */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -893,7 +809,7 @@ export default function LandingPageApp() {
                 }}
                 aria-expanded={mobileSearchOpen}
                 aria-label="Search products across all stores"
-                className={`md:hidden w-10 h-10 rounded-full border-2 border-[#111827] flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                className={`md:hidden w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 border-[#111827] flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
                   mobileSearchOpen
                     ? 'bg-[#172554] text-[#D9F238]'
                     : 'bg-white text-[#111827] hover:bg-[#D9F238]'
@@ -934,7 +850,7 @@ export default function LandingPageApp() {
                 data-testid="landing-wishlist-button"
                 aria-label={`Open saved wishlist (${totalWishlistCount} saved)`}
                 title="View saved wishlist across Stationery, Print Studio & Gifts"
-                className={`inline-flex items-center justify-center gap-1.5 min-w-[40px] h-10 sm:h-auto px-2.5 sm:px-3.5 sm:py-2 rounded-full border-2 border-[#111827] text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:min-w-[40px] sm:h-auto sm:px-3.5 sm:py-2 rounded-full border-2 border-[#111827] text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   totalWishlistCount > 0
                     ? 'bg-[#F5C6D6] text-[#111827] hover:bg-[#D9F238]'
                     : 'bg-white text-[#111827] hover:bg-[#F5C6D6]'
@@ -962,7 +878,7 @@ export default function LandingPageApp() {
                   setTrackerModalOpen(true);
                 }}
                 aria-label="Track your True Colors order"
-                className="inline-flex items-center justify-center gap-1.5 min-w-[40px] h-10 sm:h-auto px-2.5 sm:px-3.5 sm:py-2 rounded-full bg-white border-2 border-[#111827] text-xs font-extrabold text-[#111827] hover:bg-[#D9F238] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:min-w-[40px] sm:h-auto sm:px-3.5 sm:py-2 rounded-full bg-white border-2 border-[#111827] text-xs font-extrabold text-[#111827] hover:bg-[#D9F238] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Truck className="w-4 h-4 shrink-0" />
                 <span className="hidden md:inline">Track Order</span>
@@ -977,7 +893,7 @@ export default function LandingPageApp() {
                 type="button"
                 onClick={() => setLoginModalOpen(true)}
                 aria-label={profile.isSignedIn ? `Account: ${profile.fullName}` : 'Sign in'}
-                className={`tactile-btn inline-flex items-center justify-center gap-2 min-w-[40px] h-10 sm:h-auto px-3 sm:px-4 sm:py-2 rounded-full text-xs font-extrabold uppercase tracking-wider whitespace-nowrap cursor-pointer ${
+                className={`tactile-btn inline-flex items-center justify-center gap-2 w-9 h-9 sm:w-auto sm:min-w-[40px] sm:h-auto sm:px-4 sm:py-2 rounded-full text-xs font-extrabold uppercase tracking-wider whitespace-nowrap cursor-pointer ${
                   profile.isSignedIn
                     ? 'bg-[#D9F238] text-[#111827] hover:bg-[#E5D4FF]'
                     : 'bg-[#172554] text-[#F7F5EE] hover:bg-[#0F766E]'
@@ -1400,9 +1316,14 @@ export default function LandingPageApp() {
         </div>
       </nav>
 
-      {/* True Colors Gwalior Hero Section (Live-Editable from Shopkeeper Store Designer) */}
-      <section className="relative bg-[#172554] text-[#F7F5EE] border-b-2 border-[#111827] overflow-hidden">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 lg:py-20">
+      {/* True Colors Gwalior Hero Section — Chromatic Prism Studio Showcase */}
+      <section className="relative tc-prism-hero text-[#F7F5EE] border-b-2 border-[#111827] overflow-hidden">
+        {/* Animated Ambient Chromatic Aurora Layer (GPU-composited) */}
+        <div
+          aria-hidden="true"
+          className="tc-hero-aurora pointer-events-none absolute inset-0"
+        />
+        <div className="relative max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 lg:py-20">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-center">
             {/* Hero Editorial Copy */}
             <div className="lg:col-span-7 space-y-5 sm:space-y-6">
@@ -1411,19 +1332,20 @@ export default function LandingPageApp() {
                 <span>{design.heroLocationLine}</span>
               </div>
 
-              <h1 className="font-display text-[2rem] sm:text-5xl lg:text-[54px] xl:text-[60px] font-extrabold tracking-tight leading-[1.06] [text-wrap:balance]">
-                {design.heroHeadline}
+              <h1 className="font-display text-[2rem] sm:text-5xl lg:text-[54px] xl:text-[62px] font-extrabold tracking-tight leading-[1.05] [text-wrap:balance]">
+                <span className="tc-prism-text">{design.heroHeadline}</span>
               </h1>
 
               <p className="text-sm sm:text-lg text-[#E2E8F0] leading-relaxed max-w-[54ch]">
                 {design.heroSubtext}
               </p>
 
-              {/* Direct Store Entry CTAs (Full-width stacked buttons on phones, clean inline row on tablet/laptop/PC) */}
+              {/* Direct Store Entry CTAs with Glossy Specular Sheen */}
               <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-3 pt-1">
                 <Link
                   href="/stationery"
-                  className="tactile-btn-lime inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] hover:bg-white rounded-full whitespace-nowrap"
+                  prefetch
+                  className="tactile-btn-lime tc-sheen inline-flex items-center justify-center gap-2 min-h-[48px] px-6 py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] hover:bg-white rounded-full whitespace-nowrap"
                 >
                   <BookOpen className="w-4 h-4 shrink-0" />
                   <span>{design.primaryCtaLabel}</span>
@@ -1431,7 +1353,8 @@ export default function LandingPageApp() {
                 </Link>
                 <Link
                   href="/print"
-                  className="tactile-btn inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#0F766E] text-white hover:bg-[#115E59] rounded-full whitespace-nowrap"
+                  prefetch
+                  className="tactile-btn tc-sheen inline-flex items-center justify-center gap-2 min-h-[48px] px-6 py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#009B4D] text-white hover:bg-[#0F766E] rounded-full whitespace-nowrap"
                 >
                   <Printer className="w-4 h-4 shrink-0" />
                   <span>{design.secondaryCtaLabel}</span>
@@ -1439,7 +1362,8 @@ export default function LandingPageApp() {
                 </Link>
                 <Link
                   href="/gifts"
-                  className="tactile-btn inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#F5C6D6] text-[#111827] hover:bg-white rounded-full whitespace-nowrap"
+                  prefetch
+                  className="tactile-btn tc-sheen inline-flex items-center justify-center gap-2 min-h-[48px] px-6 py-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-[#D81B60] text-white hover:bg-[#7B3FA1] rounded-full whitespace-nowrap"
                 >
                   <Gift className="w-4 h-4 shrink-0" />
                   <span>{design.giftsCtaLabel}</span>
@@ -1462,7 +1386,7 @@ export default function LandingPageApp() {
                   <p className="text-xs text-[#CBD5E1] mt-0.5">Direct QR &amp; Cash on Delivery</p>
                 </div>
                 <div>
-                  <p className="font-display text-xl sm:text-2xl font-extrabold text-[#F5C6D6]">
+                  <p className="font-display text-xl sm:text-2xl font-extrabold text-[#FFCA28]">
                     GST Bills
                   </p>
                   <p className="text-xs text-[#CBD5E1] mt-0.5">Valid MP GSTIN Invoices</p>
@@ -1476,9 +1400,10 @@ export default function LandingPageApp() {
               </div>
             </div>
 
-            {/* Hero Visual Showcase Card */}
-            <div className="lg:col-span-5">
-              <div className="relative rounded-2xl border-2 border-[#111827] shadow-[6px_6px_0px_#D9F238] sm:shadow-[8px_8px_0px_#D9F238] overflow-hidden bg-[#F7F5EE]">
+            {/* Hero Visual Showcase Card + Floating Circular True Colors Shop Emblem */}
+            <div className="lg:col-span-5 relative">
+              <div className="relative rounded-2xl border-2 border-[#111827] shadow-[8px_8px_0px_#D9F238] overflow-hidden bg-[#F7F5EE]">
+                <div className="tc-prism-strip h-1.5 w-full" aria-hidden="true" />
                 <div className="relative aspect-[4/3] w-full">
                   <SafeProductImage
                     src={IMAGE_PRESETS.hero.src}
@@ -1487,6 +1412,10 @@ export default function LandingPageApp() {
                     className="object-cover"
                     sizes="(max-width: 768px) 94vw, (max-width: 1024px) 90vw, 42vw"
                   />
+                  {/* Official Circular True Colors Shop Emblem Medallion */}
+                  <div className="tc-float-badge absolute top-3.5 right-3.5 sm:top-4 sm:right-4 drop-shadow-[0_10px_22px_rgba(0,0,0,0.45)]">
+                    <BrandLogo size="hero" priority />
+                  </div>
                 </div>
                 <div className="p-4 sm:p-5 bg-white text-[#111827] border-t-2 border-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -1502,7 +1431,7 @@ export default function LandingPageApp() {
                   <button
                     type="button"
                     onClick={() => setLoginModalOpen(true)}
-                    className="self-start sm:self-center min-h-[40px] px-4 py-2 rounded-full border-2 border-[#111827] bg-[#D9F238] text-[#111827] text-xs font-extrabold whitespace-nowrap hover:bg-[#172554] hover:text-white transition-colors cursor-pointer shrink-0"
+                    className="tc-sheen self-start sm:self-center min-h-[40px] px-4 py-2 rounded-full border-2 border-[#111827] bg-[#D9F238] text-[#111827] text-xs font-extrabold whitespace-nowrap hover:bg-[#172554] hover:text-white transition-colors cursor-pointer shrink-0"
                   >
                     {profile.isSignedIn ? 'Edit Profile' : 'Sign In'}
                   </button>
@@ -1511,6 +1440,7 @@ export default function LandingPageApp() {
             </div>
           </div>
         </div>
+        <div className="tc-prism-strip h-1 w-full" aria-hidden="true" />
       </section>
 
       {/* Auto-Rotating Flipkart/Amazon-Style Live Sale Banner Carousel */}
@@ -1543,7 +1473,7 @@ export default function LandingPageApp() {
             return (
               <article
                 key={card.key}
-                className="group bg-white border-2 border-[#111827] rounded-2xl shadow-[6px_6px_0px_#111827] overflow-hidden flex flex-col justify-between transition-transform duration-200 hover:-translate-y-1"
+                className="group tc-flash-card bg-white rounded-2xl overflow-hidden flex flex-col justify-between"
               >
                 <div>
                   <div
@@ -1555,7 +1485,7 @@ export default function LandingPageApp() {
                     <SafeProductImage
                       src={IMAGE_PRESETS[card.imageKey].src}
                       alt={card.title}
-                      className="object-cover group-hover:scale-[1.04] transition-transform duration-300"
+                      className="object-cover group-hover:scale-[1.05] transition-transform duration-300"
                       sizes="(max-width: 1024px) 100vw, 33vw"
                     />
                     <span
@@ -1600,7 +1530,8 @@ export default function LandingPageApp() {
                 <div className="px-6 pb-6 pt-2">
                   <Link
                     href={theme.route}
-                    className="tactile-btn w-full py-3 px-5 rounded-full text-xs font-extrabold uppercase tracking-wider text-white flex items-center justify-center gap-2"
+                    prefetch
+                    className="tactile-btn tc-sheen w-full py-3 px-5 rounded-full text-xs font-extrabold uppercase tracking-wider text-white flex items-center justify-center gap-2"
                     style={{ backgroundColor: card.accentBg }}
                   >
                     <span>Enter {theme.shortName}</span>
@@ -1622,17 +1553,12 @@ export default function LandingPageApp() {
         tone="lime"
       />
 
-      {/* Why True Colors — Lazy-Loaded Staggered Entrance + Hover Scale-Up Grid */}
+      {/* Why True Colors — Staggered Entrance + Hover Scale-Up Grid */}
       <section
         id="bulk-value"
-        ref={whySentinelRef}
         className="max-w-[1360px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-14 lg:py-18 [content-visibility:auto] [contain-intrinsic-size:1px_560px]"
       >
-        {whySectionVisible ? (
-          <WhyTrueColorsSection bulkOfferPercent={design.bulkOfferPercent} />
-        ) : (
-          <WhySectionSkeleton />
-        )}
+        <WhyTrueColorsSection bulkOfferPercent={design.bulkOfferPercent} />
       </section>
 
       {/* Between-Section Live Offer Strip #2 */}
@@ -1743,27 +1669,33 @@ export default function LandingPageApp() {
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-18">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
             <div className="lg:col-span-5 space-y-4">
-              <p className="text-xs font-mono font-bold uppercase tracking-[0.16em] text-[#0F766E]">
-                Visit Our Shop in Gwalior
-              </p>
-              <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-[#111827] [text-wrap:balance]">
-                True Colors, City Centre, Gwalior
-              </h2>
+              <div className="flex items-center gap-4">
+                <BrandLogo size="lg" />
+                <div>
+                  <p className="text-xs font-mono font-bold uppercase tracking-[0.16em] text-[#0F766E]">
+                    Visit Our Shop in Gwalior
+                  </p>
+                  <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#111827] [text-wrap:balance]">
+                    True Colors Shop, City Center
+                  </h2>
+                </div>
+              </div>
               <p className="text-sm sm:text-base text-[#4B5563] leading-relaxed">
-                Drop by our shop in Lashkar to inspect notebooks and pens in person, review custom
-                print proofs, or pick up ready-to-gift hampers directly.
+                Drop by our shop at PM Awas Market, Mahalgaon (Opp. Yashodha Residency, Ohadpur)
+                to inspect notebooks and pens in person, review custom print proofs, or pick up
+                ready-to-gift hampers directly.
               </p>
               <div className="pt-2 flex flex-wrap gap-3">
                 <a
                   href={`tel:${(design.shopkeeperPhone || legal.supportPhone).replace(/\s+/g, '')}`}
-                  className="tactile-btn inline-flex items-center gap-2 px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider bg-[#172554] text-[#F7F5EE] hover:bg-[#0F766E] rounded-full"
+                  className="tactile-btn tc-sheen inline-flex items-center gap-2 px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider bg-[#172554] text-[#F7F5EE] hover:bg-[#0F766E] rounded-full"
                 >
                   <Phone className="w-3.5 h-3.5" />
-                  <span>Call Gwalior Desk</span>
+                  <span>Call {design.shopkeeperPhone || legal.supportPhone}</span>
                 </a>
                 <a
                   href={`mailto:${legal.supportEmail}`}
-                  className="tactile-btn inline-flex items-center gap-2 px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] hover:bg-white rounded-full"
+                  className="tactile-btn tc-sheen inline-flex items-center gap-2 px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider bg-[#D9F238] text-[#111827] hover:bg-white rounded-full"
                 >
                   <Mail className="w-3.5 h-3.5" />
                   <span>Email Our Store</span>
@@ -1785,10 +1717,10 @@ export default function LandingPageApp() {
               <div className="p-5 rounded-2xl bg-[#F7F5EE] border-2 border-[#111827] shadow-[4px_4px_0px_#111827]">
                 <Phone className="w-5 h-5 text-[#0F766E] mb-2.5" />
                 <p className="text-xs font-mono font-bold uppercase tracking-wider text-[#4B5563]">
-                  Phone &amp; Support Email
+                  Phone, WhatsApp &amp; Email
                 </p>
                 <p className="mt-1.5 font-mono text-sm font-extrabold text-[#111827]">
-                  {legal.supportPhone}
+                  {design.shopkeeperPhone || legal.supportPhone}
                 </p>
                 <p className="mt-0.5 text-sm font-bold text-[#1E40AF]">
                   {legal.supportEmail}
@@ -1823,28 +1755,30 @@ export default function LandingPageApp() {
         </div>
       </section>
 
-      {/* Lazy-Loaded Instant Collapsible FAQ */}
-      <div ref={faqSentinelRef} className="min-h-[260px]">
-        {faqSectionVisible && (
-          <FaqSection
-            bulkOfferPercent={design.bulkOfferPercent}
-            deliveryDaysLabel={design.deliveryDaysLabel}
-            deliveryDaysSubtext={design.deliveryDaysSubtext}
-            freeShippingAbove={design.freeShippingAbove}
-          />
-        )}
+      {/* Instant Collapsible FAQ */}
+      <div className="[content-visibility:auto] [contain-intrinsic-size:1px_420px]">
+        <FaqSection
+          bulkOfferPercent={design.bulkOfferPercent}
+          deliveryDaysLabel={design.deliveryDaysLabel}
+          deliveryDaysSubtext={design.deliveryDaysSubtext}
+          freeShippingAbove={design.freeShippingAbove}
+        />
       </div>
 
       {/* Public Landing Footer (Zero Shopkeeper Link) */}
       <footer className="bg-[#0F172A] text-[#E2E8F0] border-t-2 border-[#111827]">
+        <div className="tc-prism-strip h-1 w-full" aria-hidden="true" />
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div>
-            <p className="font-display text-xl font-extrabold text-[#D9F238]">
-              True Colors
-            </p>
-            <p className="text-xs text-[#94A3B8] mt-1">
-              Color, Craft and Print from Gwalior · {legal.legalBusinessName}
-            </p>
+          <div className="flex items-center gap-3.5">
+            <BrandLogo size="md" />
+            <div>
+              <p className="font-display text-xl font-extrabold text-[#D9F238]">
+                True Colors Shop
+              </p>
+              <p className="text-xs text-[#94A3B8] mt-0.5">
+                Stationery, Gifts &amp; More · {legal.legalBusinessName}
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 text-xs font-bold">

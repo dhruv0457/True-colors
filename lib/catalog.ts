@@ -152,9 +152,9 @@ export const DEFAULT_LEGAL_CONFIG: StoreLegalConfig = {
   gstin: '23AABCT4821K1Z5',
   cinNumber: 'U52599MP2024PTC184210',
   registeredAddress:
-    '42 City Centre, Lashkar Main Road, Gwalior, Madhya Pradesh 474011, India',
+    '25, PM Awas Market, Mahalgaon, Opp. Yashodha Residency, Ohadpur, City Center, Gwalior, Madhya Pradesh 474011',
   supportEmail: 'care@truecolors.in',
-  supportPhone: '+91 751 402 8840',
+  supportPhone: '+91 83490 07737',
   grievanceOfficer: 'Raghavendra Sharma (Compliance & Customer Care Officer, Gwalior)',
   returnWindowDays: 7,
   privacyPolicy:
@@ -214,10 +214,10 @@ export const DEFAULT_DESIGN_CONFIG: StorefrontDesignConfig = {
   closedNotice:
     'Shop is closed right now. You can browse items and we will confirm orders once we open.',
   pauseCheckoutWhenClosed: false,
-  heroLocationLine: 'City Centre, Lashkar, Gwalior · Pan-India Delivery',
+  heroLocationLine: '25, PM Awas Market, Mahalgaon, City Center, Gwalior · Pan-India Delivery',
   heroHeadline: 'Stationery, Custom Printing & Gifts from Gwalior',
   heroSubtext:
-    'Welcome to True Colors. Shop everyday stationery and notebooks, print custom tees, mugs, and visiting cards, or pick curated gift boxes — all with one login and direct shop pricing.',
+    'Welcome to True Colors Shop. Shop everyday stationery and notebooks, print custom tees, mugs, and visiting cards, or pick curated gift boxes — all with one login and direct shop pricing.',
   primaryCtaLabel: 'Shop Stationery',
   secondaryCtaLabel: 'Print Studio',
   giftsCtaLabel: 'Browse Gifts',
@@ -228,8 +228,8 @@ export const DEFAULT_DESIGN_CONFIG: StorefrontDesignConfig = {
   deliveryDaysLabel: 'Same Day',
   deliveryDaysSubtext: 'Gwalior delivery (Mon–Sat)',
   freeShippingAbove: 999,
-  shopkeeperPhone: '+91 751 402 8840',
-  shopkeeperWhatsApp: '+91 98264 51190',
+  shopkeeperPhone: '+91 83490 07737',
+  shopkeeperWhatsApp: '+91 83490 07737',
   upi: {
     mode: 'dynamic',
     upiId: 'truecolorsgwalior@okaxis',

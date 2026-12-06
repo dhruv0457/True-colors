@@ -7,6 +7,7 @@ import type {
 } from './catalog';
 import type { ShopkeeperOrderAction } from './shopkeeper-commerce';
 import type { VisualSiteEditsDocument } from './visual-editor-model';
+import { clearCachedPqcHandshake, sealPayloadWithPqc } from './pqc-client';
 
 export interface SharedStoreStateResponse {
   catalog?: SerializedProduct[];
@@ -103,45 +104,56 @@ export async function publishSharedStoreState(
 }
 
 /**
- * Submits a customer order to the server so it persists across browsers and pushes
- * immediately to any open /shopkeeper screen via SSE (with one automatic retry).
+ * Submits a customer order to the server sealed with NIST FIPS 203 ML-KEM-768 + AES-256-GCM
+ * post-quantum encryption so delivery PII and payment details stay quantum-resistant in transit.
  */
 export async function submitOrderToServer(
   order: OrderRecord
-): Promise<{ ok: boolean; order?: OrderRecord; error?: string }> {
+): Promise<{ ok: boolean; order?: OrderRecord; pqcVerified?: boolean; error?: string }> {
   if (typeof window === 'undefined') return { ok: false, error: 'Browser required' };
 
-  const attempt = async () => {
+  const attempt = async (forceRefreshKey = false) => {
+    const sealed = await sealPayloadWithPqc(order, 'order-submit', forceRefreshKey);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+    if (sealed?.csrfToken) {
+      headers['X-CSRF-Token'] = sealed.csrfToken;
+    }
+
     const res = await fetch('/api/orders', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-      },
-      body: JSON.stringify(order),
+      headers,
+      body: JSON.stringify(sealed ? { pqcEnvelope: sealed.envelope } : order),
     });
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
       order?: OrderRecord;
+      pqcVerified?: boolean;
       error?: string;
     };
     if (!res.ok || !data.ok) {
-      return { ok: false, error: data.error || 'Order sync failed.' };
+      return { ok: false, status: res.status, error: data.error || 'Order sync failed.' };
     }
-    return { ok: true, order: data.order ?? order };
+    return { ok: true, order: data.order ?? order, pqcVerified: Boolean(data.pqcVerified) };
   };
 
   try {
-    const first = await attempt();
+    const first = await attempt(false);
     if (first.ok) return first;
-    // Brief retry on transient hiccup
-    await new Promise((r) => setTimeout(r, 350));
-    return await attempt();
+    // Refresh PQC keypair & CSRF token on key rotation or transient hiccup
+    clearCachedPqcHandshake();
+    await new Promise((r) => setTimeout(r, 250));
+    const second = await attempt(true);
+    return { ok: second.ok, order: second.order, pqcVerified: second.pqcVerified, error: second.error };
   } catch {
     try {
-      await new Promise((r) => setTimeout(r, 350));
-      return await attempt();
+      clearCachedPqcHandshake();
+      await new Promise((r) => setTimeout(r, 250));
+      const second = await attempt(true);
+      return { ok: second.ok, order: second.order, pqcVerified: second.pqcVerified, error: second.error };
     } catch {
       return { ok: false, error: 'Network error while syncing order.' };
     }

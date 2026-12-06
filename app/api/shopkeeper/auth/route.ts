@@ -11,12 +11,19 @@ import {
 } from '@/lib/shopkeeper-auth';
 import {
   checkRateLimit,
+  clearAuthFailures,
+  getAuthLockoutSeconds,
   getClientIdentifier,
   issueCsrfToken,
+  recordAuthFailure,
+  stripDangerousKeys,
   verifyCsrfToken,
   verifySameOrigin,
 } from '@/lib/security';
+import { openPqcEnvelope } from '@/lib/pqc-server';
+import { isPqcEnvelope } from '@/lib/pqc-protocol';
 import { validatePasscodeInput } from '@/lib/shopkeeper-commerce';
+import { isSecureProxyRequest } from '@/lib/site-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +31,7 @@ const NO_STORE_HEADERS = {
   'Cache-Control': 'no-store, max-age=0',
 };
 
-const MAX_AUTH_BODY_BYTES = 4096;
+const MAX_AUTH_BODY_BYTES = 16_384;
 
 function extractBearerToken(req: NextRequest): string | null {
   const auth = req.headers.get('authorization');
@@ -40,14 +47,7 @@ function extractSessionToken(req: NextRequest): string | null {
 }
 
 function isSecureRequest(req: NextRequest): boolean {
-  const proto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
-  if (proto === 'https') return true;
-  if (proto === 'http') return false;
-  try {
-    return new URL(req.url).protocol === 'https:';
-  } catch {
-    return process.env.NODE_ENV === 'production';
-  }
+  return isSecureProxyRequest(req.headers, req.url);
 }
 
 /**
@@ -156,8 +156,25 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 4. Sliding-window rate limit against brute-force attempts (12 attempts / 5 min per client)
+  // 4. Sliding-window rate limit + progressive lockout against brute-force attempts
   const ip = getClientIdentifier(req);
+  const lockoutKey = `shopkeeper-lock:${ip}`;
+  const lockoutSeconds = getAuthLockoutSeconds(lockoutKey);
+  if (lockoutSeconds > 0) {
+    return NextResponse.json(
+      {
+        error: `Account sign-in temporarily locked for ${lockoutSeconds}s due to repeated failed attempts.`,
+      },
+      {
+        status: 429,
+        headers: {
+          ...NO_STORE_HEADERS,
+          'Retry-After': String(lockoutSeconds),
+        },
+      }
+    );
+  }
+
   const limit = checkRateLimit(`shopkeeper-post:${ip}`, 12, 5 * 60_000);
   if (!limit.allowed) {
     return NextResponse.json(
@@ -175,11 +192,30 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = (await req.json()) as {
+    const rawBody = stripDangerousKeys((await req.json()) as Record<string, unknown>);
+    let body = rawBody as {
       action?: string;
       passcode?: string;
       newPasscode?: string;
     };
+    let pqcVerified = false;
+
+    if (rawBody && 'pqcEnvelope' in rawBody && isPqcEnvelope(rawBody.pqcEnvelope)) {
+      const opened = openPqcEnvelope<{
+        action?: string;
+        passcode?: string;
+        newPasscode?: string;
+      }>(rawBody.pqcEnvelope, 'shopkeeper-auth');
+      if (!opened.ok || !opened.data) {
+        return NextResponse.json(
+          { error: opened.error || 'Post-quantum verification failed. Please retry.' },
+          { status: 400, headers: NO_STORE_HEADERS }
+        );
+      }
+      body = opened.data;
+      pqcVerified = true;
+    }
+
     const action = typeof body.action === 'string' ? body.action : '';
     // Preserve exact characters: uppercase, lowercase, hyphens, spaces, and symbols
     const passcode = typeof body.passcode === 'string' ? body.passcode : '';
@@ -205,11 +241,17 @@ export async function POST(req: NextRequest) {
           { status: 409, headers: NO_STORE_HEADERS }
         );
       }
+      clearAuthFailures(lockoutKey);
       const token = issueSessionToken();
       const nextCsrf = issueCsrfToken();
       const res = NextResponse.json(
-        { authenticated: true, mode: 'claimed', token, csrfToken: nextCsrf },
-        { headers: NO_STORE_HEADERS }
+        { authenticated: true, mode: 'claimed', token, csrfToken: nextCsrf, pqcVerified },
+        {
+          headers: {
+            ...NO_STORE_HEADERS,
+            ...(pqcVerified ? { 'X-PQC-Verified': 'ML-KEM-768+AES-256-GCM' } : {}),
+          },
+        }
       );
       attachSessionCookie(res, req, token);
       return res;
@@ -224,22 +266,37 @@ export async function POST(req: NextRequest) {
       }
       const check = validatePasscodeInput(passcode, 'login');
       if (!check.valid || !verifyPasscode(passcode)) {
+        const failInfo = recordAuthFailure(lockoutKey);
         return NextResponse.json(
-          { error: 'Incorrect passcode. Check uppercase/lowercase letters or symbols and try again.' },
           {
-            status: 401,
+            error:
+              failInfo.lockoutSeconds > 0
+                ? `Too many incorrect attempts. Sign-in locked for ${failInfo.lockoutSeconds} seconds.`
+                : 'Incorrect passcode. Check uppercase/lowercase letters or symbols and try again.',
+          },
+          {
+            status: failInfo.lockoutSeconds > 0 ? 429 : 401,
             headers: {
               ...NO_STORE_HEADERS,
               'X-RateLimit-Remaining': String(limit.remaining),
+              ...(failInfo.lockoutSeconds > 0
+                ? { 'Retry-After': String(failInfo.lockoutSeconds) }
+                : {}),
             },
           }
         );
       }
+      clearAuthFailures(lockoutKey);
       const token = issueSessionToken();
       const nextCsrf = issueCsrfToken();
       const res = NextResponse.json(
-        { authenticated: true, mode: getAuthMode(), token, csrfToken: nextCsrf },
-        { headers: NO_STORE_HEADERS }
+        { authenticated: true, mode: getAuthMode(), token, csrfToken: nextCsrf, pqcVerified },
+        {
+          headers: {
+            ...NO_STORE_HEADERS,
+            ...(pqcVerified ? { 'X-PQC-Verified': 'ML-KEM-768+AES-256-GCM' } : {}),
+          },
+        }
       );
       attachSessionCookie(res, req, token);
       return res;

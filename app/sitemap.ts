@@ -1,22 +1,8 @@
 import type { MetadataRoute } from 'next';
-
-function getBaseUrl(): string {
-  const raw = process.env.APP_URL?.trim();
-  if (raw && raw !== 'MY_APP_URL') {
-    try {
-      const parsed = new URL(raw);
-      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        return parsed.origin;
-      }
-    } catch {
-      // Fallback below
-    }
-  }
-  return 'http://localhost:3000';
-}
+import { resolveSiteUrl } from '@/lib/site-url';
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = getBaseUrl();
+  const baseUrl = resolveSiteUrl() ?? 'http://localhost:3000';
   const lastModified = new Date();
 
   return [

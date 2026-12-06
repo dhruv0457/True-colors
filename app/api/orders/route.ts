@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { SHOPKEEPER_COOKIE_NAME, verifySessionToken } from '@/lib/shopkeeper-auth';
-import { checkRateLimit, getClientIdentifier, verifySameOrigin } from '@/lib/security';
+import {
+  checkRateLimit,
+  getClientIdentifier,
+  stripDangerousKeys,
+  verifyCsrfToken,
+  verifySameOrigin,
+} from '@/lib/security';
+import { openPqcEnvelope } from '@/lib/pqc-server';
+import { isPqcEnvelope } from '@/lib/pqc-protocol';
 import { validateAndSanitizeIncomingOrder } from '@/lib/order-validation';
 import { createServerOrder, listServerOrders } from '@/lib/server-order-hub';
 
@@ -11,7 +19,7 @@ const NO_STORE_HEADERS = {
   'Cache-Control': 'no-store, max-age=0',
 };
 
-const MAX_ORDER_BODY_BYTES = 260_000;
+const MAX_ORDER_BODY_BYTES = 320_000;
 
 function extractSessionToken(req: NextRequest): string | null {
   const auth = req.headers.get('authorization');
@@ -58,8 +66,9 @@ export async function GET(req: NextRequest) {
 }
 
 /**
- * POST /api/orders — Customer checkout endpoint (works across all browsers & devices).
- * Validates payload server-side, stores it, and immediately pushes a live SSE event to /shopkeeper.
+ * POST /api/orders — Customer checkout endpoint protected with NIST FIPS 203 ML-KEM-768 + AES-256-GCM.
+ * Decapsulates encrypted checkout envelopes when present, validates server-side, stores it,
+ * and pushes a live SSE event to /shopkeeper.
  */
 export async function POST(req: NextRequest) {
   if (!verifySameOrigin(req)) {
@@ -101,8 +110,39 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const raw = (await req.json()) as unknown;
-    const validated = validateAndSanitizeIncomingOrder(raw);
+    const rawBody = stripDangerousKeys((await req.json()) as unknown);
+    let orderCandidate: unknown = rawBody;
+    let pqcVerified = false;
+
+    if (
+      rawBody &&
+      typeof rawBody === 'object' &&
+      'pqcEnvelope' in rawBody &&
+      isPqcEnvelope((rawBody as { pqcEnvelope?: unknown }).pqcEnvelope)
+    ) {
+      const csrfHeader = req.headers.get('x-csrf-token');
+      if (csrfHeader && !verifyCsrfToken(csrfHeader)) {
+        return NextResponse.json(
+          { error: 'Security token expired. Please retry.' },
+          { status: 403, headers: NO_STORE_HEADERS }
+        );
+      }
+
+      const opened = openPqcEnvelope<unknown>(
+        (rawBody as { pqcEnvelope: unknown }).pqcEnvelope,
+        'order-submit'
+      );
+      if (!opened.ok || !opened.data) {
+        return NextResponse.json(
+          { error: opened.error || 'Post-quantum payload verification failed.' },
+          { status: 400, headers: NO_STORE_HEADERS }
+        );
+      }
+      orderCandidate = opened.data;
+      pqcVerified = true;
+    }
+
+    const validated = validateAndSanitizeIncomingOrder(orderCandidate);
     if (!validated.valid || !validated.order) {
       return NextResponse.json(
         { error: validated.error || 'Invalid order details.' },
@@ -116,9 +156,16 @@ export async function POST(req: NextRequest) {
         ok: true,
         isNew,
         order,
+        pqcVerified,
         serverTime: Date.now(),
       },
-      { status: isNew ? 201 : 200, headers: NO_STORE_HEADERS }
+      {
+        status: isNew ? 201 : 200,
+        headers: {
+          ...NO_STORE_HEADERS,
+          ...(pqcVerified ? { 'X-PQC-Verified': 'ML-KEM-768+AES-256-GCM' } : {}),
+        },
+      }
     );
   } catch {
     return NextResponse.json(

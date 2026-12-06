@@ -300,7 +300,7 @@ function ProductCard({
             <button
               type="button"
               onClick={() => onOpenDetail(product)}
-              className={`tactile-btn inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-full whitespace-nowrap shrink-0 cursor-pointer ${accent.ctaPrimary}`}
+              className={`tactile-btn tc-sheen inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-full whitespace-nowrap shrink-0 cursor-pointer ${accent.ctaPrimary}`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span>Customize</span>
@@ -310,7 +310,7 @@ function ProductCard({
               <button
                 type="button"
                 onClick={() => onQuickAdd(product)}
-                className={`tactile-btn inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-full whitespace-nowrap shrink-0 cursor-pointer ${accent.ctaAdd}`}
+                className={`tactile-btn tc-sheen inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-full whitespace-nowrap shrink-0 cursor-pointer ${accent.ctaAdd}`}
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>Add</span>
