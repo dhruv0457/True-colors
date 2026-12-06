@@ -4,7 +4,7 @@ import { Check, ClipboardCheck, Package, ShieldCheck, Truck } from 'lucide-react
 import { motion, useReducedMotion } from 'motion/react';
 import type { Department } from '@/lib/catalog';
 
-export type OrderTimelineStatus = 'Placed' | 'Processing' | 'Confirmed' | 'Shipped';
+export type OrderTimelineStatus = 'Placed' | 'Confirm Processing' | 'Confirmed' | 'Delivered';
 
 export interface OrderTimelineStepDef {
   step: 1 | 2 | 3 | 4;
@@ -17,36 +17,36 @@ export const ORDER_TIMELINE_STEPS: OrderTimelineStepDef[] = [
     step: 1,
     status: 'Placed',
     descriptions: {
-      stationery: 'Order received & stock reserved',
-      printing: 'Order received & artwork queued',
-      gifts: 'Order received & hamper queued',
+      stationery: 'Order received — awaiting shopkeeper review',
+      printing: 'Order received — artwork awaiting review',
+      gifts: 'Order received — hamper awaiting review',
     },
   },
   {
     step: 2,
-    status: 'Processing',
+    status: 'Confirm Processing',
     descriptions: {
-      stationery: 'Bundling reams & notebooks',
-      printing: 'Active press at Gwalior studio',
-      gifts: 'Assembling hamper & gift card',
+      stationery: 'Checking stock, payment & final details',
+      printing: 'Reviewing print proof & payment details',
+      gifts: 'Confirming gift note, stock & payment',
     },
   },
   {
     step: 3,
     status: 'Confirmed',
     descriptions: {
-      stationery: 'Weight, count & GST bill verified',
-      printing: 'Print fidelity & QC confirmed',
-      gifts: 'Ribbon wrap & QC confirmed',
+      stationery: 'Confirmed by shopkeeper for delivery',
+      printing: 'Approved & scheduled for delivery',
+      gifts: 'Confirmed & packed for delivery',
     },
   },
   {
     step: 4,
-    status: 'Shipped',
+    status: 'Delivered',
     descriptions: {
-      stationery: 'Dispatched via Express Courier',
-      printing: 'Protective mailer in transit',
-      gifts: 'Gift-safe courier in transit',
+      stationery: 'Order delivered to customer',
+      printing: 'Custom print order delivered',
+      gifts: 'Gift order delivered to recipient',
     },
   },
 ];
@@ -112,17 +112,17 @@ function TimelineStepIcon({
   switch (status) {
     case 'Placed':
       return <ClipboardCheck className={className} aria-hidden="true" />;
-    case 'Processing':
+    case 'Confirm Processing':
       return <Package className={className} aria-hidden="true" />;
     case 'Confirmed':
       return <ShieldCheck className={className} aria-hidden="true" />;
-    case 'Shipped':
+    case 'Delivered':
       return <Truck className={className} aria-hidden="true" />;
   }
 }
 
 export interface OrderStatusTimelineProps {
-  /** Numeric step from OrderRecord (1=Placed, 2=Processing, 3=Confirmed, 4=Shipped) */
+  /** Numeric step from OrderRecord (1=Placed, 2=Confirm Processing, 3=Confirmed, 4=Delivered) */
   statusStep: 1 | 2 | 3 | 4;
   /** Optional explicit status override */
   currentStatus?: OrderTimelineStatus;
@@ -169,8 +169,10 @@ export default function OrderStatusTimeline({
 
         {estimatedDelivery && (
           <span className="text-xs text-[#475569] tabular-nums">
-            {activeStep === 4 ? 'Expected arrival' : 'Est. delivery'}{' '}
-            <strong className="font-semibold text-[#111827]">{estimatedDelivery}</strong>
+            {activeStep === 4 ? 'Completed ·' : 'Est. delivery'}{' '}
+            <strong className="font-semibold text-[#111827]">
+              {activeStep === 4 ? 'Delivered' : estimatedDelivery}
+            </strong>
           </span>
         )}
       </div>
@@ -208,8 +210,8 @@ export default function OrderStatusTimeline({
               const detailText =
                 item.step === 1 && placedAt
                   ? placedAt
-                  : item.step === 4 && estimatedDelivery && activeStep === 4
-                    ? `Est. ${estimatedDelivery}`
+                  : item.step === 4 && activeStep === 4
+                    ? 'Order received by customer'
                     : item.descriptions[storeKey];
 
               const nodeClasses = isCompleted
@@ -294,8 +296,8 @@ export default function OrderStatusTimeline({
           const detailText =
             item.step === 1 && placedAt
               ? placedAt
-              : item.step === 4 && estimatedDelivery && activeStep === 4
-                ? `Est. ${estimatedDelivery}`
+              : item.step === 4 && activeStep === 4
+                ? 'Order received by customer'
                 : item.descriptions[storeKey];
 
           const nodeClasses = isCompleted

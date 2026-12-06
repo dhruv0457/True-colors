@@ -5,8 +5,10 @@ import {
   buildSanitizedProduct,
   computeShopkeeperAnalytics,
   filterOrdersByDashboardState,
+  getAllowedOrderActions,
   getOrderDashboardState,
   recalculateProductRating,
+  validateOrderActionTransition,
   validatePasscodeInput,
   validatePriceAdjustment,
 } from './shopkeeper-commerce';
@@ -308,4 +310,104 @@ test('computeShopkeeperAnalytics starts strictly at 0 with no orders and compute
   assert.equal(metrics.topProducts.length, 1);
   assert.equal(metrics.topProducts[0].unitsSold, 2);
 });
+
+test('strict linear order lifecycle: prevents double confirm, blocks delivering unconfirmed orders, and locks delivered orders', () => {
+  const fixedNow = new Date('2026-12-05T10:00:00Z');
+  const pending = makeOrder({
+    orderId: 'ORD-FLOW-1',
+    statusStep: 1,
+    paymentMethod: 'cod',
+    paymentStatus: 'cod_due',
+  });
+
+  // Step 1 (Pending): can start processing OR confirm, CANNOT mark delivered
+  const pendingAllowed = getAllowedOrderActions(pending);
+  assert.equal(pendingAllowed.canStartProcessing, true);
+  assert.equal(pendingAllowed.canConfirmOrder, true);
+  assert.equal(pendingAllowed.canMarkDelivered, false);
+  assert.equal(validateOrderActionTransition(pending, { type: 'set-stage', step: 4 }).valid, false);
+
+  // Move to Step 2 (Confirmation Processing)
+  const processing = applyOrderShopkeeperAction(pending, { type: 'set-stage', step: 2 }, fixedNow);
+  assert.equal(processing.statusStep, 2);
+  const procAllowed = getAllowedOrderActions(processing);
+  assert.equal(procAllowed.canStartProcessing, false);
+  assert.equal(procAllowed.canConfirmOrder, true);
+  assert.equal(procAllowed.canMarkDelivered, false);
+
+  // Move to Step 3 (Confirmed for Delivery) — single confirmation
+  const confirmed = applyOrderShopkeeperAction(
+    processing,
+    { type: 'confirm-order', estimatedDelivery: 'Tomorrow by 6 PM' },
+    fixedNow
+  );
+  assert.equal(confirmed.statusStep, 3);
+  assert.match(confirmed.statusLabel, /Confirmed for Delivery/);
+
+  // Once Confirmed: Confirm button & Processing button MUST be disallowed; Mark Delivered MUST be allowed
+  const confAllowed = getAllowedOrderActions(confirmed);
+  assert.equal(confAllowed.canConfirmOrder, false);
+  assert.equal(confAllowed.canStartProcessing, false);
+  assert.equal(confAllowed.canMarkDelivered, true);
+  assert.equal(validateOrderActionTransition(confirmed, { type: 'confirm-order' }).valid, false);
+  assert.equal(validateOrderActionTransition(confirmed, { type: 'set-stage', step: 2 }).valid, false);
+
+  // Double-confirming is strictly a no-op
+  const doubleConfirmed = applyOrderShopkeeperAction(
+    confirmed,
+    { type: 'confirm-order', estimatedDelivery: 'Next Week' },
+    fixedNow
+  );
+  assert.equal(doubleConfirmed.estimatedDelivery, 'Tomorrow by 6 PM');
+  assert.equal(doubleConfirmed.statusStep, 3);
+
+  // Move to Step 4 (Delivered) — terminal/locked
+  const delivered = applyOrderShopkeeperAction(confirmed, { type: 'set-stage', step: 4 }, fixedNow);
+  assert.equal(delivered.statusStep, 4);
+  assert.match(delivered.statusLabel, /Delivered/);
+
+  const delivAllowed = getAllowedOrderActions(delivered);
+  assert.equal(delivAllowed.isLocked, true);
+  assert.equal(delivAllowed.canConfirmOrder, false);
+  assert.equal(delivAllowed.canStartProcessing, false);
+  assert.equal(delivAllowed.canMarkDelivered, false);
+  assert.equal(delivAllowed.canUpdateDeliveryTime, false);
+  assert.equal(delivAllowed.canAdjustPrice, false);
+  assert.equal(delivAllowed.canCancelOrder, false);
+  assert.equal(delivAllowed.canRestoreOrder, false);
+
+  // Attempting to cancel or discount a delivered order is strictly refused
+  assert.equal(validateOrderActionTransition(delivered, { type: 'cancel-order' }).valid, false);
+  assert.equal(
+    validateOrderActionTransition(delivered, { type: 'adjust-price', newTotal: 100 }).valid,
+    false
+  );
+  assert.equal(applyOrderShopkeeperAction(delivered, { type: 'cancel-order' }, fixedNow).cancelled, false);
+});
+
+test('computeShopkeeperAnalytics keeps order state counts mutually exclusive without double-counting delivered as confirmed', () => {
+  const orders: OrderRecord[] = [
+    makeOrder({ orderId: 'S1', statusStep: 1 }),
+    makeOrder({ orderId: 'S2', statusStep: 2 }),
+    makeOrder({ orderId: 'S3', statusStep: 3, confirmedAt: '5 Dec' }),
+    makeOrder({ orderId: 'S4', statusStep: 4, confirmedAt: '5 Dec' }),
+    makeOrder({ orderId: 'S5', statusStep: 3, cancelled: true }),
+  ];
+
+  const metrics = computeShopkeeperAnalytics(orders, [makeProduct()]);
+  assert.equal(metrics.pendingVerificationCount, 1);
+  assert.equal(metrics.processingOrdersCount, 1);
+  assert.equal(metrics.confirmedOrdersCount, 1);
+  assert.equal(metrics.deliveredOrdersCount, 1);
+  assert.equal(metrics.cancelledOrdersCount, 1);
+  assert.equal(
+    metrics.pendingVerificationCount +
+      metrics.processingOrdersCount +
+      metrics.confirmedOrdersCount +
+      metrics.deliveredOrdersCount +
+      metrics.cancelledOrdersCount,
+    orders.length
+  );
+});
+
 

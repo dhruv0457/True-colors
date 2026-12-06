@@ -268,15 +268,15 @@ export default function ShopkeeperAnalyticsSection({
       label: 'Pending',
       value: statusCounts.pending,
       displayValue: `${statusCounts.pending}`,
-      sublabel: 'Awaiting action',
+      sublabel: 'Awaiting review',
       color: '#D97706',
     },
     {
       id: 'processing',
-      label: 'Processing',
+      label: 'Confirm Processing',
       value: statusCounts.processing,
       displayValue: `${statusCounts.processing}`,
-      sublabel: 'Preparing in shop',
+      sublabel: 'Verifying with customer',
       color: '#2563EB',
     },
     {
@@ -284,7 +284,7 @@ export default function ShopkeeperAnalyticsSection({
       label: 'Confirmed',
       value: statusCounts.confirmed,
       displayValue: `${statusCounts.confirmed}`,
-      sublabel: 'Packed / scheduled',
+      sublabel: 'Approved for delivery',
       color: '#059669',
     },
     {
@@ -292,7 +292,7 @@ export default function ShopkeeperAnalyticsSection({
       label: 'Delivered',
       value: statusCounts.delivered,
       displayValue: `${statusCounts.delivered}`,
-      sublabel: 'Completed / out',
+      sublabel: 'Received by customer',
       color: '#4F46E5',
     },
     {

@@ -132,8 +132,8 @@ export function validateAndSanitizeIncomingOrder(raw: unknown): ValidatedOrderRe
     statusStep: 1,
     statusLabel:
       paymentMethod === 'upi'
-        ? 'Order Placed — Waiting for Shopkeeper UPI Approval'
-        : 'Order Placed — Awaiting Shop Confirmation',
+        ? 'Order Placed — Waiting for UPI Verification & Review'
+        : 'Order Placed — Waiting for Shopkeeper Review',
     paymentMethod,
     paymentStatus,
     upiUtr,

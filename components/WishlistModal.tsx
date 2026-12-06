@@ -315,11 +315,15 @@ function WishlistModalContent({
                         </h3>
 
                         <div className="mt-1 flex items-center gap-2 text-[11px] text-[#4B5563]">
-                          <span className="inline-flex items-center gap-0.5 font-bold text-[#111827] tabular-nums">
-                            <Star className="w-3 h-3 fill-[#CA8A04] text-[#CA8A04]" />
-                            {product.rating.toFixed(1)}
-                          </span>
-                          <span aria-hidden="true">·</span>
+                          {product.reviewCount > 0 && (
+                            <>
+                              <span className="inline-flex items-center gap-0.5 font-bold text-[#111827] tabular-nums">
+                                <Star className="w-3 h-3 fill-[#CA8A04] text-[#CA8A04]" />
+                                {product.rating.toFixed(1)}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                            </>
+                          )}
                           <span
                             className={
                               available

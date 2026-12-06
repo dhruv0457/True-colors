@@ -1484,10 +1484,14 @@ export default function IsolatedStorePage({ storeKey }: { storeKey: Department }
                       >
                         {badges.bestSeller ? 'Best Seller' : 'Recommended'}
                       </span>
-                      <span className="inline-flex items-center gap-0.5 text-[#111827]">
-                        <Star className="w-3 h-3 fill-[#CA8A04] text-[#CA8A04]" />
-                        {item.rating.toFixed(1)}
-                      </span>
+                      {item.reviewCount > 0 ? (
+                        <span className="inline-flex items-center gap-0.5 text-[#111827]">
+                          <Star className="w-3 h-3 fill-[#CA8A04] text-[#CA8A04]" />
+                          {item.rating.toFixed(1)}
+                        </span>
+                      ) : (
+                        <span className="text-[#64748B]">{item.dispatchTime}</span>
+                      )}
                     </div>
                     <p className="mt-2 font-display text-sm font-extrabold text-[#111827] line-clamp-1">
                       {item.name}

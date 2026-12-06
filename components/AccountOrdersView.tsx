@@ -53,23 +53,26 @@ export default function AccountOrdersView({
 }: AccountOrdersViewProps) {
   const [orderSearch, setOrderSearch] = useState('');
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'upi' | 'cod'>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | OrderTimelineStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | OrderTimelineStatus | 'Cancelled'>('all');
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(
     () => orders[0]?.orderId ?? null
   );
-  // Interactive stage preview for the empty-orders state so visitors can inspect the timeline
-  const [previewStep, setPreviewStep] = useState<1 | 2 | 3 | 4>(2);
 
   const stageCounts = useMemo(() => {
-    const counts: Record<OrderTimelineStatus, number> = {
+    const counts: Record<OrderTimelineStatus | 'Cancelled', number> = {
       Placed: 0,
-      Processing: 0,
+      'Confirm Processing': 0,
       Confirmed: 0,
-      Shipped: 0,
+      Delivered: 0,
+      Cancelled: 0,
     };
     for (const ord of orders) {
-      const status = statusStepToTimelineStatus(ord.statusStep);
-      counts[status] += 1;
+      if (ord.cancelled) {
+        counts.Cancelled += 1;
+      } else {
+        const status = statusStepToTimelineStatus(ord.statusStep);
+        counts[status] += 1;
+      }
     }
     return counts;
   }, [orders]);
@@ -80,12 +83,17 @@ export default function AccountOrdersView({
       if (paymentFilter === 'cod' && ord.paymentMethod !== 'cod') return false;
       if (paymentFilter === 'upi' && ord.paymentMethod === 'cod') return false;
       if (statusFilter !== 'all') {
-        const currentTimelineStatus = statusStepToTimelineStatus(ord.statusStep);
-        if (currentTimelineStatus !== statusFilter) return false;
+        if (statusFilter === 'Cancelled') {
+          if (!ord.cancelled) return false;
+        } else {
+          if (ord.cancelled) return false;
+          const currentTimelineStatus = statusStepToTimelineStatus(ord.statusStep);
+          if (currentTimelineStatus !== statusFilter) return false;
+        }
       }
       if (q) {
         const itemsText = ord.items.map((i) => `${i.name} ${i.variant}`).join(' ');
-        const timelineStatus = statusStepToTimelineStatus(ord.statusStep);
+        const timelineStatus = ord.cancelled ? 'Cancelled' : statusStepToTimelineStatus(ord.statusStep);
         const haystack =
           `${ord.orderId} ${ord.upiUtr ?? ''} ${timelineStatus} ${ord.customer.fullName} ${ord.customer.city} ${itemsText}`.toLowerCase();
         if (!haystack.includes(q)) return false;
@@ -234,50 +242,6 @@ export default function AccountOrdersView({
               </button>
             </div>
           </div>
-
-          {/* Interactive Timeline Preview so customers see the 4-stage flow before ordering */}
-          <div className="px-5 sm:px-7 py-5 bg-[#F7F5EE] border-t-2 border-[#111827] space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-bold text-[#111827]">
-                  How Your {storeName} Order Progresses
-                </p>
-                <p className="text-xs text-[#475569] mt-0.5">
-                  Select any stage below to preview live fulfillment tracking.
-                </p>
-              </div>
-              <div
-                className="flex items-center gap-1 p-1 bg-white border border-[#CBD5E1] rounded-lg max-w-full overflow-x-auto no-scrollbar"
-                role="group"
-                aria-label="Preview order timeline stage"
-              >
-                {ORDER_TIMELINE_STEPS.map((st) => (
-                  <button
-                    key={st.status}
-                    type="button"
-                    onClick={() => setPreviewStep(st.step)}
-                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      previewStep === st.step
-                        ? 'bg-[#111827] text-[#F7F5EE]'
-                        : 'text-[#475569] hover:text-[#111827]'
-                    }`}
-                  >
-                    {st.status}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 sm:p-5">
-              <OrderStatusTimeline
-                statusStep={previewStep}
-                storeKey={storeKey}
-                placedAt="Today, 10:30 AM"
-                estimatedDelivery="In 2–3 business days"
-                onSelectStep={setPreviewStep}
-              />
-            </div>
-          </div>
         </div>
       ) : (
         <>
@@ -360,6 +324,22 @@ export default function AccountOrdersView({
                   </span>
                 </button>
               ))}
+              {stageCounts.Cancelled > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('Cancelled')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    statusFilter === 'Cancelled'
+                      ? 'bg-white text-[#991B1B] shadow-xs'
+                      : 'text-[#991B1B] hover:text-[#7F1D1D]'
+                  }`}
+                >
+                  Cancelled{' '}
+                  <span className="font-mono tabular-nums opacity-75">
+                    ({stageCounts.Cancelled})
+                  </span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -461,7 +441,11 @@ export default function AccountOrdersView({
                         )}
                         <span className="text-xs text-[#475569] tabular-nums">
                           {itemCount} {itemCount === 1 ? 'item' : 'items'} ·{' '}
-                          {order.cancelled ? 'Cancelled' : `Est. ${order.estimatedDelivery}`}
+                          {order.cancelled
+                            ? 'Cancelled'
+                            : order.statusStep === 4
+                              ? 'Delivered'
+                              : `Est. ${order.estimatedDelivery}`}
                         </span>
                       </div>
                     </div>

@@ -252,11 +252,17 @@ function ProductCard({
 
           {/* Rating & Dispatch */}
           <div className="mt-3 flex items-center gap-2 text-xs text-[#4B5563]">
-            <span className="inline-flex items-center gap-1 font-bold text-[#111827] tabular-nums">
-              <Star className="w-3.5 h-3.5 fill-[#CA8A04] text-[#CA8A04]" />
-              {product.rating.toFixed(1)}
-            </span>
-            <span className="tabular-nums">({product.reviewCount})</span>
+            {product.reviewCount > 0 ? (
+              <>
+                <span className="inline-flex items-center gap-1 font-bold text-[#111827] tabular-nums">
+                  <Star className="w-3.5 h-3.5 fill-[#CA8A04] text-[#CA8A04]" />
+                  {product.rating.toFixed(1)}
+                </span>
+                <span className="tabular-nums">({product.reviewCount})</span>
+              </>
+            ) : (
+              <span className="font-semibold text-[#64748B]">No reviews yet</span>
+            )}
             <span aria-hidden="true">·</span>
             <span className="truncate font-medium">
               {available ? product.dispatchTime : 'Restocking soon'}

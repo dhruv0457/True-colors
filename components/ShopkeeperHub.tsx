@@ -72,6 +72,7 @@ import {
   buildSanitizedProduct,
   computeShopkeeperAnalytics,
   filterOrdersByDashboardState,
+  getAllowedOrderActions,
   getOrderDashboardState,
   recalculateProductRating,
   validatePasscodeInput,
@@ -127,7 +128,7 @@ type HubSection = 'orders' | 'analytics' | 'products' | 'reviews' | 'settings';
 const ORDER_FILTER_TABS: { id: OrderFilterState; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'pending', label: 'Pending' },
-  { id: 'processing', label: 'Processing' },
+  { id: 'processing', label: 'Confirm Processing' },
   { id: 'confirmed', label: 'Confirmed' },
   { id: 'delivered', label: 'Delivered' },
   { id: 'cancelled', label: 'Cancelled' },
@@ -148,19 +149,19 @@ const STATE_BADGE_STYLES: Record<
     bg: 'bg-[#FEF3C7]',
     text: 'text-[#92400E]',
     border: 'border-[#D97706]',
-    label: 'Pending',
+    label: 'Pending Review',
   },
   processing: {
     bg: 'bg-[#DBEAFE]',
     text: 'text-[#1E40AF]',
     border: 'border-[#2563EB]',
-    label: 'Processing',
+    label: 'Confirm Processing',
   },
   confirmed: {
     bg: 'bg-[#D1FAE5]',
     text: 'text-[#065F46]',
     border: 'border-[#059669]',
-    label: 'Confirmed',
+    label: 'Confirmed for Delivery',
   },
   delivered: {
     bg: 'bg-[#E0E7FF]',
@@ -1332,7 +1333,8 @@ export default function ShopkeeperHub({
             ) : (
               <div className="space-y-4">
                 {filteredOrders.slice(0, visibleOrderLimit).map((order) => {
-                  const state = getOrderDashboardState(order);
+                  const allowed = getAllowedOrderActions(order);
+                  const state = allowed.state;
                   const badge = STATE_BADGE_STYLES[state];
                   const storeKey: Department = order.storeKey ?? 'stationery';
                   const storeTheme = STORE_THEMES[storeKey];
@@ -1480,231 +1482,289 @@ export default function ShopkeeperHub({
                           )}
                         </div>
 
-                        {/* Right: Delivery Time Control + Action Buttons */}
+                        {/* Right: Clear 4-Step Lifecycle + Delivery Controls + Valid Next Actions Only */}
                         <div className="lg:col-span-6 space-y-3.5 lg:border-l lg:border-[#E2E8F0] lg:pl-5">
-                          {/* Estimated Delivery Time Editor */}
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <label
-                                htmlFor={`eta-${order.orderId}`}
-                                className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#111827] flex items-center gap-1.5"
-                              >
-                                <Truck className="w-3.5 h-3.5 text-[#0F766E]" />
-                                <span>Delivery Time for Customer</span>
-                              </label>
-                              {order.confirmedAt && !order.cancelled && (
-                                <span className="text-[11px] font-semibold text-[#0F766E]">
-                                  Confirmed {order.confirmedAt}
-                                </span>
-                              )}
+                          {/* Linear 4-Stage Progress Bar */}
+                          {!order.cancelled && (
+                            <div className="grid grid-cols-4 gap-1.5" aria-label="Order lifecycle stage">
+                              {(
+                                [
+                                  { step: 1, label: '1. Placed' },
+                                  { step: 2, label: '2. Confirming' },
+                                  { step: 3, label: '3. Confirmed' },
+                                  { step: 4, label: '4. Delivered' },
+                                ] as const
+                              ).map((st) => {
+                                const done = order.statusStep > st.step;
+                                const active = order.statusStep === st.step;
+                                return (
+                                  <div
+                                    key={st.step}
+                                    className={`px-2 py-1.5 rounded-lg border text-center text-[10px] font-mono font-extrabold leading-tight ${
+                                      active
+                                        ? 'bg-[#172554] text-[#D9F238] border-[#111827]'
+                                        : done
+                                          ? 'bg-[#D1FAE5] text-[#065F46] border-[#059669]'
+                                          : 'bg-[#FAF9F5] text-[#94A3B8] border-[#E2E8F0]'
+                                    }`}
+                                  >
+                                    {done ? '✓ ' : ''}
+                                    {st.label}
+                                  </div>
+                                );
+                              })}
                             </div>
+                          )}
 
-                            {/* Quick Delivery Time Presets */}
-                            <div className="flex flex-wrap gap-1.5">
-                              {DELIVERY_ETA_PRESETS.map((preset) => (
-                                <button
-                                  key={preset}
-                                  type="button"
-                                  onClick={() =>
-                                    setEtaDrafts((prev) => ({ ...prev, [order.orderId]: preset }))
-                                  }
-                                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
-                                    etaValue === preset
-                                      ? 'bg-[#172554] text-[#D9F238] border-[#111827]'
-                                      : 'bg-[#F7F5EE] text-[#111827] border-[#CBD5E1] hover:border-[#111827]'
-                                  }`}
+                          {/* Estimated Delivery Time Editor — hidden once Delivered or Cancelled */}
+                          {allowed.canUpdateDeliveryTime && (
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <label
+                                  htmlFor={`eta-${order.orderId}`}
+                                  className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#111827] flex items-center gap-1.5"
                                 >
-                                  {preset}
-                                </button>
-                              ))}
-                            </div>
+                                  <Truck className="w-3.5 h-3.5 text-[#0F766E]" />
+                                  <span>Delivery Time for Customer</span>
+                                </label>
+                                {order.confirmedAt && (
+                                  <span className="text-[11px] font-semibold text-[#0F766E]">
+                                    Confirmed {order.confirmedAt}
+                                  </span>
+                                )}
+                              </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              <input
-                                id={`eta-${order.orderId}`}
-                                type="text"
-                                value={etaValue}
-                                onChange={(e) =>
-                                  setEtaDrafts((prev) => ({
-                                    ...prev,
-                                    [order.orderId]: e.target.value,
-                                  }))
+                              {/* Quick Delivery Time Presets */}
+                              <div className="flex flex-wrap gap-1.5">
+                                {DELIVERY_ETA_PRESETS.map((preset) => (
+                                  <button
+                                    key={preset}
+                                    type="button"
+                                    onClick={() =>
+                                      setEtaDrafts((prev) => ({ ...prev, [order.orderId]: preset }))
+                                    }
+                                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                                      etaValue === preset
+                                        ? 'bg-[#172554] text-[#D9F238] border-[#111827]'
+                                        : 'bg-[#F7F5EE] text-[#111827] border-[#CBD5E1] hover:border-[#111827]'
+                                    }`}
+                                  >
+                                    {preset}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <input
+                                  id={`eta-${order.orderId}`}
+                                  type="text"
+                                  value={etaValue}
+                                  onChange={(e) =>
+                                    setEtaDrafts((prev) => ({
+                                      ...prev,
+                                      [order.orderId]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="e.g. Tomorrow by 5:00 PM"
+                                  className="px-3 py-2 text-xs font-semibold bg-white border-2 border-[#111827] rounded-lg text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
+                                />
+                                <input
+                                  type="text"
+                                  value={noteValue}
+                                  onChange={(e) =>
+                                    setEtaNoteDrafts((prev) => ({
+                                      ...prev,
+                                      [order.orderId]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Optional delivery note for customer..."
+                                  aria-label="Delivery note for customer"
+                                  className="px-3 py-2 text-xs bg-white border border-[#CBD5E1] rounded-lg text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
+                                />
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleOrderAction(
+                                    order,
+                                    {
+                                      type: 'set-delivery-time',
+                                      estimatedDelivery: etaValue,
+                                      deliveryPromiseNote: noteValue,
+                                      confirmOrder: false,
+                                    },
+                                    `Updated delivery time for #${order.orderId} to "${etaValue}".`
+                                  )
                                 }
-                                placeholder="e.g. Tomorrow by 5:00 PM"
-                                className="px-3 py-2 text-xs font-semibold bg-white border-2 border-[#111827] rounded-lg text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
-                              />
-                              <input
-                                type="text"
-                                value={noteValue}
-                                onChange={(e) =>
-                                  setEtaNoteDrafts((prev) => ({
-                                    ...prev,
-                                    [order.orderId]: e.target.value,
-                                  }))
-                                }
-                                placeholder="Optional delivery note for customer..."
-                                aria-label="Delivery note for customer"
-                                className="px-3 py-2 text-xs bg-white border border-[#CBD5E1] rounded-lg text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#1E40AF]"
-                              />
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F7F5EE] hover:bg-[#E5E7EB] border border-[#111827] text-xs font-bold text-[#111827] cursor-pointer"
+                              >
+                                <Clock className="w-3.5 h-3.5" />
+                                <span>Update Delivery Time</span>
+                              </button>
                             </div>
+                          )}
 
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleOrderAction(
-                                  order,
-                                  {
-                                    type: 'set-delivery-time',
-                                    estimatedDelivery: etaValue,
-                                    deliveryPromiseNote: noteValue,
-                                    confirmOrder: false,
-                                  },
-                                  `Updated delivery time for #${order.orderId} to "${etaValue}".`
-                                )
-                              }
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F7F5EE] hover:bg-[#E5E7EB] border border-[#111827] text-xs font-bold text-[#111827] cursor-pointer"
-                            >
-                              <Clock className="w-3.5 h-3.5" />
-                              <span>Update Delivery Time</span>
-                            </button>
-                          </div>
-
-                          {/* Primary Order Actions: Verify, Confirm, Stage Switch, Cancel */}
+                          {/* Primary Order Actions: strictly linear, single-click progression */}
                           <div className="pt-2 border-t border-[#E2E8F0] space-y-2.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              {order.paymentMethod !== 'cod' &&
-                                order.paymentStatus !== 'verified' &&
-                                !order.cancelled && (
+                            {allowed.isLocked ? (
+                              <div className="p-3.5 rounded-xl bg-[#EEF2FF] border-2 border-[#4F46E5] flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5">
+                                  <CheckCircle2 className="w-5 h-5 text-[#312E81] shrink-0" />
+                                  <div>
+                                    <p className="text-xs font-extrabold text-[#312E81]">
+                                      Delivered &amp; Completed
+                                    </p>
+                                    <p className="text-[11px] text-[#4338CA]">
+                                      Customer received this order. Status is finalized and locked.
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-2">
+                                {allowed.canVerifyPayment && (
                                   <button
                                     type="button"
                                     onClick={() =>
                                       void handleOrderAction(
                                         order,
                                         { type: 'verify-payment' },
-                                        `Payment verified for #${order.orderId}.`
+                                        `Payment verified for #${order.orderId} — moved to Confirm Processing.`
                                       )
                                     }
                                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1E40AF] hover:bg-[#1D4ED8] text-white border-2 border-[#111827] text-xs font-extrabold cursor-pointer"
                                   >
                                     <ShieldCheck className="w-3.5 h-3.5" />
-                                    <span>Verify Payment</span>
+                                    <span>Verify UPI Payment</span>
                                   </button>
                                 )}
 
-                              {!order.cancelled && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handleOrderAction(
-                                      order,
-                                      {
-                                        type: 'confirm-order',
-                                        estimatedDelivery: etaValue,
-                                        deliveryPromiseNote: noteValue,
-                                      },
-                                      `Confirmed #${order.orderId} — Delivery: ${etaValue}.`
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0F766E] hover:bg-[#0D9488] text-white border-2 border-[#111827] text-xs font-extrabold cursor-pointer"
-                                >
-                                  <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                                  <span>Confirm Order</span>
-                                </button>
-                              )}
-
-                              {!order.cancelled && state !== 'processing' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handleOrderAction(
-                                      order,
-                                      { type: 'set-stage', step: 2 },
-                                      `Marked #${order.orderId} as Processing.`
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#DBEAFE] hover:bg-[#BFDBFE] text-[#1E40AF] border border-[#1E40AF] text-xs font-bold cursor-pointer"
-                                >
-                                  <span>Mark Processing</span>
-                                </button>
-                              )}
-
-                              {!order.cancelled && state !== 'delivered' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handleOrderAction(
-                                      order,
-                                      {
-                                        type: 'set-stage',
-                                        step: 4,
-                                        statusLabel: `Delivered / Out for Delivery — ${etaValue}`,
-                                      },
-                                      `Marked #${order.orderId} as Delivered.`
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#E0E7FF] hover:bg-[#C7D2FE] text-[#312E81] border border-[#4F46E5] text-xs font-bold cursor-pointer"
-                                >
-                                  <Truck className="w-3.5 h-3.5" />
-                                  <span>Mark Delivered</span>
-                                </button>
-                              )}
-
-                              {!order.cancelled && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const opening = priceEditOpenFor !== order.orderId;
-                                    setPriceEditOpenFor(opening ? order.orderId : null);
-                                    if (opening) {
-                                      setPriceDrafts((prev) => ({
-                                        ...prev,
-                                        [order.orderId]: String(order.total),
-                                      }));
-                                      setPriceNoteDrafts((prev) => ({
-                                        ...prev,
-                                        [order.orderId]: order.shopkeeperDiscountNote ?? '',
-                                      }));
+                                {allowed.canStartProcessing && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleOrderAction(
+                                        order,
+                                        { type: 'set-stage', step: 2 },
+                                        `Moved #${order.orderId} to Confirm Processing.`
+                                      )
                                     }
-                                  }}
-                                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#92400E] border-2 border-[#111827] text-xs font-extrabold cursor-pointer"
-                                >
-                                  <BadgePercent className="w-3.5 h-3.5" />
-                                  <span>Edit Price / Give Discount</span>
-                                </button>
-                              )}
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#DBEAFE] hover:bg-[#BFDBFE] text-[#1E40AF] border-2 border-[#1E40AF] text-xs font-extrabold cursor-pointer"
+                                  >
+                                    <Clock className="w-3.5 h-3.5" />
+                                    <span>Start Confirm Process</span>
+                                  </button>
+                                )}
 
-                              {order.cancelled ? (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handleOrderAction(
-                                      order,
-                                      { type: 'restore-order' },
-                                      `Restored #${order.orderId}.`
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#D9F238] text-[#111827] border-2 border-[#111827] text-xs font-extrabold cursor-pointer"
-                                >
-                                  <RotateCcw className="w-3.5 h-3.5" />
-                                  <span>Restore Order</span>
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setCancelOpenFor(isCancelOpen ? null : order.orderId);
-                                    setCancelReasonDraft('');
-                                  }}
-                                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FEE2E2] hover:bg-[#FECACA] text-[#991B1B] border border-[#DC2626] text-xs font-extrabold cursor-pointer"
-                                >
-                                  <XCircle className="w-3.5 h-3.5" />
-                                  <span>Cancel Order</span>
-                                </button>
-                              )}
-                            </div>
+                                {allowed.canConfirmOrder && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleOrderAction(
+                                        order,
+                                        {
+                                          type: 'confirm-order',
+                                          estimatedDelivery: etaValue,
+                                          deliveryPromiseNote: noteValue,
+                                        },
+                                        `Confirmed #${order.orderId} for delivery (${etaValue}).`
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0F766E] hover:bg-[#0D9488] text-white border-2 border-[#111827] text-xs font-extrabold cursor-pointer"
+                                  >
+                                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                                    <span>Confirm Order</span>
+                                  </button>
+                                )}
+
+                                {state === 'confirmed' && (
+                                  <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#ECFDF5] text-[#065F46] border border-[#059669] text-xs font-extrabold">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Confirmed for Delivery</span>
+                                  </span>
+                                )}
+
+                                {allowed.canMarkDelivered && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleOrderAction(
+                                        order,
+                                        {
+                                          type: 'set-stage',
+                                          step: 4,
+                                          statusLabel: 'Delivered — Order Received by Customer',
+                                        },
+                                        `Marked #${order.orderId} as Delivered.`
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#312E81] hover:bg-[#3730A3] text-white border-2 border-[#111827] text-xs font-extrabold cursor-pointer"
+                                  >
+                                    <Truck className="w-3.5 h-3.5" />
+                                    <span>Mark Delivered</span>
+                                  </button>
+                                )}
+
+                                {allowed.canAdjustPrice && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const opening = priceEditOpenFor !== order.orderId;
+                                      setPriceEditOpenFor(opening ? order.orderId : null);
+                                      if (opening) {
+                                        setPriceDrafts((prev) => ({
+                                          ...prev,
+                                          [order.orderId]: String(order.total),
+                                        }));
+                                        setPriceNoteDrafts((prev) => ({
+                                          ...prev,
+                                          [order.orderId]: order.shopkeeperDiscountNote ?? '',
+                                        }));
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#92400E] border-2 border-[#111827] text-xs font-extrabold cursor-pointer"
+                                  >
+                                    <BadgePercent className="w-3.5 h-3.5" />
+                                    <span>Edit Price / Give Discount</span>
+                                  </button>
+                                )}
+
+                                {allowed.canRestoreOrder ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleOrderAction(
+                                        order,
+                                        { type: 'restore-order' },
+                                        `Restored #${order.orderId}.`
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#D9F238] text-[#111827] border-2 border-[#111827] text-xs font-extrabold cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                    <span>Restore Order</span>
+                                  </button>
+                                ) : (
+                                  allowed.canCancelOrder && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setCancelOpenFor(isCancelOpen ? null : order.orderId);
+                                        setCancelReasonDraft('');
+                                      }}
+                                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FEE2E2] hover:bg-[#FECACA] text-[#991B1B] border border-[#DC2626] text-xs font-extrabold cursor-pointer"
+                                    >
+                                      <XCircle className="w-3.5 h-3.5" />
+                                      <span>Cancel Order</span>
+                                    </button>
+                                  )
+                                )}
+                              </div>
+                            )}
 
                             {/* Lower-Only Price Discount Editor (Shopkeeper can ONLY lower price, never raise above originalTotal) */}
-                            {priceEditOpenFor === order.orderId && !order.cancelled && (() => {
+                            {priceEditOpenFor === order.orderId && allowed.canAdjustPrice && (() => {
                               const originalX = order.originalTotal ?? order.total;
                               const rawDraft = priceDrafts[order.orderId] ?? String(order.total);
                               const parsedDraft =
@@ -1863,7 +1923,7 @@ export default function ShopkeeperHub({
                               );
                             })()}
 
-                            {isCancelOpen && !order.cancelled && (
+                            {isCancelOpen && allowed.canCancelOrder && (
                               <div className="p-3 rounded-xl bg-[#FEF2F2] border-2 border-[#DC2626] space-y-2">
                                 <p className="text-xs font-extrabold text-[#991B1B]">
                                   Confirm cancellation for #{order.orderId}

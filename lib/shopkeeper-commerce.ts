@@ -78,8 +78,27 @@ export interface ShopkeeperAnalytics {
   topProducts: TopProductAnalyticsItem[];
 }
 
+export interface AllowedOrderActions {
+  state: OrderDashboardState;
+  canVerifyPayment: boolean;
+  canRejectPayment: boolean;
+  canStartProcessing: boolean;
+  canConfirmOrder: boolean;
+  canMarkDelivered: boolean;
+  canUpdateDeliveryTime: boolean;
+  canAdjustPrice: boolean;
+  canCancelOrder: boolean;
+  canRestoreOrder: boolean;
+  isLocked: boolean;
+}
+
 /**
- * Classifies an order into its canonical Shopkeeper Dashboard state.
+ * Classifies an order into its canonical Shopkeeper Dashboard state:
+ * - pending (step 1): New order awaiting shopkeeper review
+ * - processing (step 2): In confirmation processing (checking payment/details/customer approval)
+ * - confirmed (step 3): Confirmed by shopkeeper for delivery
+ * - delivered (step 4): Delivered to customer (terminal/locked)
+ * - cancelled: Cancelled before delivery
  */
 export function getOrderDashboardState(order: OrderRecord): OrderDashboardState {
   if (order.cancelled) return 'cancelled';
@@ -87,6 +106,133 @@ export function getOrderDashboardState(order: OrderRecord): OrderDashboardState 
   if (order.statusStep === 3) return 'confirmed';
   if (order.statusStep === 2) return 'processing';
   return 'pending';
+}
+
+/**
+ * Single source of truth for which shopkeeper actions are valid for an order's current state.
+ * Prevents double-confirming confirmed orders, moving confirmed orders back to processing,
+ * delivering unconfirmed orders, or mutating delivered/cancelled orders.
+ */
+export function getAllowedOrderActions(order: OrderRecord): AllowedOrderActions {
+  const state = getOrderDashboardState(order);
+  const isLocked = !order.cancelled && state === 'delivered';
+  const isUpi = order.paymentMethod !== 'cod';
+
+  return {
+    state,
+    canVerifyPayment: !order.cancelled && !isLocked && isUpi && order.paymentStatus !== 'verified',
+    canRejectPayment:
+      !order.cancelled &&
+      !isLocked &&
+      state !== 'confirmed' &&
+      isUpi &&
+      order.paymentStatus === 'pending_verification',
+    canStartProcessing: !order.cancelled && state === 'pending',
+    canConfirmOrder: !order.cancelled && (state === 'pending' || state === 'processing'),
+    canMarkDelivered: !order.cancelled && state === 'confirmed',
+    canUpdateDeliveryTime: !order.cancelled && !isLocked,
+    canAdjustPrice: !order.cancelled && !isLocked,
+    canCancelOrder: !order.cancelled && !isLocked,
+    canRestoreOrder: Boolean(order.cancelled),
+    isLocked,
+  };
+}
+
+/**
+ * Validates whether a ShopkeeperOrderAction is a permitted transition from the order's current state.
+ */
+export function validateOrderActionTransition(
+  order: OrderRecord,
+  action: ShopkeeperOrderAction
+): { valid: boolean; error?: string } {
+  const allowed = getAllowedOrderActions(order);
+
+  switch (action.type) {
+    case 'verify-payment':
+      return allowed.canVerifyPayment
+        ? { valid: true }
+        : { valid: false, error: 'Payment is already verified or cannot be changed in this state.' };
+
+    case 'reject-payment':
+      return allowed.canRejectPayment
+        ? { valid: true }
+        : { valid: false, error: 'Payment can only be rejected while pending verification.' };
+
+    case 'confirm-order':
+      return allowed.canConfirmOrder
+        ? { valid: true }
+        : {
+            valid: false,
+            error:
+              allowed.state === 'confirmed'
+                ? 'This order is already confirmed for delivery.'
+                : allowed.state === 'delivered'
+                  ? 'Delivered orders are already completed.'
+                  : 'Restore this cancelled order before confirming it.',
+          };
+
+    case 'set-delivery-time': {
+      if (!allowed.canUpdateDeliveryTime) {
+        return {
+          valid: false,
+          error: 'Delivery time cannot be edited on delivered or cancelled orders.',
+        };
+      }
+      if (!action.estimatedDelivery?.trim()) {
+        return { valid: false, error: 'Please enter a delivery timeframe.' };
+      }
+      if (action.confirmOrder && !allowed.canConfirmOrder) {
+        return { valid: false, error: 'This order is already confirmed.' };
+      }
+      return { valid: true };
+    }
+
+    case 'set-stage': {
+      if (order.cancelled) {
+        return { valid: false, error: 'Restore this cancelled order before changing its stage.' };
+      }
+      if (allowed.isLocked) {
+        return { valid: false, error: 'Delivered orders are completed and locked.' };
+      }
+      if (action.step === 2) {
+        return allowed.canStartProcessing
+          ? { valid: true }
+          : { valid: false, error: 'Only pending orders can move to Confirmation Processing.' };
+      }
+      if (action.step === 3) {
+        return allowed.canConfirmOrder
+          ? { valid: true }
+          : { valid: false, error: 'This order is already confirmed.' };
+      }
+      if (action.step === 4) {
+        return allowed.canMarkDelivered
+          ? { valid: true }
+          : { valid: false, error: 'Confirm the order first before marking it as Delivered.' };
+      }
+      return { valid: false, error: 'Orders cannot be moved backward to Pending.' };
+    }
+
+    case 'cancel-order':
+      return allowed.canCancelOrder
+        ? { valid: true }
+        : { valid: false, error: 'Delivered or already cancelled orders cannot be cancelled.' };
+
+    case 'restore-order':
+      return allowed.canRestoreOrder
+        ? { valid: true }
+        : { valid: false, error: 'Only cancelled orders can be restored.' };
+
+    case 'adjust-price': {
+      if (!allowed.canAdjustPrice) {
+        return {
+          valid: false,
+          error: 'Price cannot be adjusted on delivered or cancelled orders.',
+        };
+      }
+      const check = validatePriceAdjustment(order, Number(action.newTotal));
+      return check.valid ? { valid: true } : { valid: false, error: check.error };
+    }
+  }
 }
 
 /**
@@ -161,10 +307,10 @@ export interface ProductDraftInput {
 }
 
 const DEFAULT_STAGE_LABELS: Record<1 | 2 | 3 | 4, string> = {
-  1: 'Order Placed — Awaiting Shop Confirmation',
-  2: 'Processing — Preparing at True Colors Studio, Gwalior',
-  3: 'Confirmed & Packed — Ready for Dispatch',
-  4: 'Out for Delivery — Express Courier',
+  1: 'Order Placed — Waiting for Shopkeeper Review',
+  2: 'Confirmation Processing — Reviewing Details & Payment with Customer',
+  3: 'Confirmed for Delivery — Approved by True Colors Shopkeeper',
+  4: 'Delivered — Order Received by Customer',
 };
 
 const VALID_DEPARTMENTS = new Set<Department>(['stationery', 'printing', 'gifts']);
@@ -423,16 +569,13 @@ export function computeShopkeeperAnalytics(
     paymentMap[payKey].revenue += realizedTotal;
 
     const state = getOrderDashboardState(ord);
-    if (state === 'pending' || ord.paymentStatus === 'pending_verification') {
+    if (state === 'pending') {
       pendingVerificationCount += 1;
-    }
-    if (state === 'processing') {
+    } else if (state === 'processing') {
       processingOrdersCount += 1;
-    }
-    if (state === 'confirmed' || ord.confirmedAt) {
+    } else if (state === 'confirmed') {
       confirmedOrdersCount += 1;
-    }
-    if (state === 'delivered') {
+    } else if (state === 'delivered') {
       outForDeliveryCount += 1;
     }
   }
@@ -505,6 +648,11 @@ export function applyOrderShopkeeperAction(
   action: ShopkeeperOrderAction,
   now: Date = new Date()
 ): OrderRecord {
+  const transition = validateOrderActionTransition(order, action);
+  if (!transition.valid) {
+    return order;
+  }
+
   const stamp = formatTimestamp(now);
 
   switch (action.type) {
@@ -512,7 +660,7 @@ export function applyOrderShopkeeperAction(
       const nextStep: 1 | 2 | 3 | 4 = order.statusStep < 2 ? 2 : order.statusStep;
       const nextStatusLabel =
         order.statusStep < 2
-          ? 'Payment Verified — Preparing Order at True Colors Studio'
+          ? 'Confirmation Processing — Payment Verified, Awaiting Final Delivery Confirmation'
           : order.statusLabel;
       return {
         ...order,
@@ -541,7 +689,6 @@ export function applyOrderShopkeeperAction(
     case 'confirm-order': {
       const cleanEta = action.estimatedDelivery?.trim().slice(0, 80);
       const cleanNote = action.deliveryPromiseNote?.trim().slice(0, 180);
-      const nextStep: 1 | 2 | 3 | 4 = action.nextStep ?? (order.statusStep < 3 ? 3 : order.statusStep);
       const resolvedEta = cleanEta || order.estimatedDelivery;
       return {
         ...order,
@@ -550,15 +697,15 @@ export function applyOrderShopkeeperAction(
         cancelledAt: undefined,
         confirmedAt: stamp,
         estimatedDelivery: resolvedEta,
-        deliveryPromiseNote: cleanNote ?? order.deliveryPromiseNote,
+        deliveryPromiseNote: cleanNote !== undefined ? cleanNote || undefined : order.deliveryPromiseNote,
         paymentStatus:
           order.paymentStatus === 'pending_verification' ? 'verified' : order.paymentStatus,
         paymentVerifiedAt:
           order.paymentStatus === 'pending_verification' ? stamp : order.paymentVerifiedAt,
-        statusStep: nextStep,
+        statusStep: 3,
         statusLabel: cleanEta
-          ? `Order Confirmed — Delivery scheduled for ${cleanEta}`
-          : 'Order Confirmed by True Colors Shopkeeper',
+          ? `Confirmed for Delivery — Scheduled for ${cleanEta}`
+          : DEFAULT_STAGE_LABELS[3],
       };
     }
 
@@ -566,38 +713,43 @@ export function applyOrderShopkeeperAction(
       const cleanEta = action.estimatedDelivery.trim().slice(0, 80);
       const cleanNote = action.deliveryPromiseNote?.trim().slice(0, 180);
       if (!cleanEta) return order;
-      const shouldConfirm = Boolean(action.confirmOrder);
-      const nextStep: 1 | 2 | 3 | 4 =
-        shouldConfirm && order.statusStep < 3 ? 3 : order.statusStep;
+      const shouldConfirm = Boolean(action.confirmOrder) && order.statusStep < 3;
+      const nextStep: 1 | 2 | 3 | 4 = shouldConfirm ? 3 : order.statusStep;
       return {
         ...order,
-        cancelled: shouldConfirm ? false : order.cancelled,
-        cancellationReason: shouldConfirm ? undefined : order.cancellationReason,
-        cancelledAt: shouldConfirm ? undefined : order.cancelledAt,
         estimatedDelivery: cleanEta,
         deliveryPromiseNote: cleanNote || order.deliveryPromiseNote,
         confirmedAt: shouldConfirm ? order.confirmedAt ?? stamp : order.confirmedAt,
         statusStep: nextStep,
-        statusLabel: shouldConfirm
-          ? `Order Confirmed — Delivery scheduled for ${cleanEta}`
-          : order.statusLabel,
+        statusLabel:
+          shouldConfirm || order.statusStep === 3
+            ? `Confirmed for Delivery — Scheduled for ${cleanEta}`
+            : order.statusLabel,
       };
     }
 
     case 'set-stage': {
-      const safeStep = ([1, 2, 3, 4].includes(action.step) ? action.step : order.statusStep) as
-        | 1
-        | 2
-        | 3
-        | 4;
+      const safeStep = action.step;
+      const defaultLabel =
+        safeStep === 3 && order.estimatedDelivery
+          ? `Confirmed for Delivery — Scheduled for ${order.estimatedDelivery}`
+          : DEFAULT_STAGE_LABELS[safeStep];
       return {
         ...order,
         cancelled: false,
         cancellationReason: undefined,
         cancelledAt: undefined,
         statusStep: safeStep,
-        statusLabel: action.statusLabel?.trim() || DEFAULT_STAGE_LABELS[safeStep],
+        statusLabel: action.statusLabel?.trim() || defaultLabel,
         confirmedAt: safeStep >= 3 ? order.confirmedAt ?? stamp : order.confirmedAt,
+        paymentStatus:
+          safeStep >= 3 && order.paymentStatus === 'pending_verification'
+            ? 'verified'
+            : order.paymentStatus,
+        paymentVerifiedAt:
+          safeStep >= 3 && order.paymentStatus === 'pending_verification'
+            ? stamp
+            : order.paymentVerifiedAt,
       };
     }
 
@@ -613,12 +765,14 @@ export function applyOrderShopkeeperAction(
     }
 
     case 'restore-order': {
+      const safeStep: 1 | 2 | 3 = order.statusStep >= 3 ? 3 : order.statusStep === 2 ? 2 : 1;
       return {
         ...order,
         cancelled: false,
         cancelledAt: undefined,
         cancellationReason: undefined,
-        statusLabel: DEFAULT_STAGE_LABELS[order.statusStep],
+        statusStep: safeStep,
+        statusLabel: DEFAULT_STAGE_LABELS[safeStep],
       };
     }
 
@@ -654,7 +808,7 @@ export function applyOrderShopkeeperAction(
  */
 export function recalculateProductRating(
   reviews: ProductReview[],
-  fallbackRating = 4.8
+  fallbackRating = 0
 ): { rating: number; reviewCount: number } {
   const visible = reviews.filter((r) => r.status !== 'hidden');
   if (visible.length === 0) {
@@ -760,7 +914,7 @@ export function buildSanitizedProduct(
 
   return {
     ...(existingProduct ?? {
-      rating: 4.9,
+      rating: 0,
       reviewCount: 0,
       specs: [
         { label: 'Store', value: DEPARTMENT_LABELS[department] },

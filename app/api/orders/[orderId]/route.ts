@@ -8,7 +8,7 @@ import {
 } from '@/lib/security';
 import {
   applyOrderShopkeeperAction,
-  validatePriceAdjustment,
+  validateOrderActionTransition,
   type ShopkeeperOrderAction,
 } from '@/lib/shopkeeper-commerce';
 import { getServerOrderById, updateServerOrder } from '@/lib/server-order-hub';
@@ -104,21 +104,20 @@ export async function PATCH(
       );
     }
 
-    if (action.type === 'adjust-price') {
-      const existing = getServerOrderById(orderId);
-      if (!existing) {
-        return NextResponse.json(
-          { error: 'Order not found on server.' },
-          { status: 404, headers: NO_STORE_HEADERS }
-        );
-      }
-      const check = validatePriceAdjustment(existing, Number(action.newTotal));
-      if (!check.valid) {
-        return NextResponse.json(
-          { error: check.error || 'New price cannot exceed original order total.' },
-          { status: 400, headers: NO_STORE_HEADERS }
-        );
-      }
+    const existing = getServerOrderById(orderId);
+    if (!existing) {
+      return NextResponse.json(
+        { error: 'Order not found on server.' },
+        { status: 404, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const transition = validateOrderActionTransition(existing, action);
+    if (!transition.valid) {
+      return NextResponse.json(
+        { error: transition.error || 'This action is not valid for the current order status.' },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
     }
 
     const updated = updateServerOrder(orderId, (prev) =>

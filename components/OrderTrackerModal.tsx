@@ -58,22 +58,22 @@ const STORE_STAGE_DETAILS: Record<
   { step: 1 | 2 | 3 | 4; title: string; subtitle: string }[]
 > = {
   stationery: [
-    { step: 1, title: 'Order Confirmed', subtitle: 'Stock reserved & GST bill generated' },
-    { step: 2, title: 'Picking & Packing', subtitle: 'Reams & notebooks bundled at Gwalior' },
-    { step: 3, title: 'Quality Check', subtitle: 'Weight, sheet count & seal verified' },
-    { step: 4, title: 'Out for Delivery', subtitle: 'Dispatched via Express Indian Courier' },
+    { step: 1, title: 'Order Placed', subtitle: 'Received — waiting for shopkeeper review' },
+    { step: 2, title: 'Confirm Processing', subtitle: 'Checking stock, payment & order details' },
+    { step: 3, title: 'Confirmed for Delivery', subtitle: 'Approved by shopkeeper & scheduled to deliver' },
+    { step: 4, title: 'Delivered', subtitle: 'Order delivered and received by customer' },
   ],
   printing: [
-    { step: 1, title: 'Design Approval', subtitle: 'Typography, ink & logo layout checked' },
-    { step: 2, title: 'Active Printing', subtitle: 'On press at True Colors Studio, Gwalior' },
-    { step: 3, title: 'Print Inspection', subtitle: 'Color fidelity & wash-fastness verified' },
-    { step: 4, title: 'Out for Delivery', subtitle: 'Protective mailer handed to courier' },
+    { step: 1, title: 'Order Placed', subtitle: 'Received — print artwork queued for review' },
+    { step: 2, title: 'Confirm Processing', subtitle: 'Verifying print specs, proof & payment' },
+    { step: 3, title: 'Confirmed for Delivery', subtitle: 'Approved by shopkeeper & scheduled to deliver' },
+    { step: 4, title: 'Delivered', subtitle: 'Custom print order delivered to customer' },
   ],
   gifts: [
-    { step: 1, title: 'Order Confirmed', subtitle: 'Hamper & gift note queued for studio' },
-    { step: 2, title: 'Hamper Assembly', subtitle: 'Engraving & 300gsm gift card printed' },
-    { step: 3, title: 'Ribbon QC Check', subtitle: 'Price-free packing & satin wrap verified' },
-    { step: 4, title: 'Out for Delivery', subtitle: 'Gift-safe double-walled courier transit' },
+    { step: 1, title: 'Order Placed', subtitle: 'Received — hamper queued for shopkeeper review' },
+    { step: 2, title: 'Confirm Processing', subtitle: 'Checking hamper items, gift note & payment' },
+    { step: 3, title: 'Confirmed for Delivery', subtitle: 'Approved by shopkeeper & scheduled to deliver' },
+    { step: 4, title: 'Delivered', subtitle: 'Gift order delivered to customer' },
   ],
 };
 
@@ -657,7 +657,11 @@ function OrderTrackerContent({
                   </div>
                   <div className="text-left sm:text-right shrink-0">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#4B5563]">
-                      {activeOrder.cancelled ? 'Status' : 'Estimated Delivery'}
+                      {activeOrder.cancelled
+                        ? 'Status'
+                        : activeOrder.statusStep === 4
+                          ? 'Delivery Status'
+                          : 'Estimated Delivery'}
                     </p>
                     <p
                       className="text-sm font-extrabold mt-0.5"
@@ -665,7 +669,11 @@ function OrderTrackerContent({
                         color: activeOrder.cancelled ? '#B91C1C' : activeStoreTheme.accentHex,
                       }}
                     >
-                      {activeOrder.cancelled ? 'Cancelled' : activeOrder.estimatedDelivery}
+                      {activeOrder.cancelled
+                        ? 'Cancelled'
+                        : activeOrder.statusStep === 4
+                          ? 'Delivered'
+                          : activeOrder.estimatedDelivery}
                     </p>
                   </div>
                 </div>

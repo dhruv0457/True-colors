@@ -1587,6 +1587,17 @@ export default function LandingPageApp() {
           </p>
         </div>
 
+        {featuredReviews.length === 0 ? (
+          <div className="bg-white border-2 border-[#111827] rounded-2xl shadow-[4px_4px_0px_#111827] p-8 sm:p-10 text-center space-y-2.5">
+            <p className="font-display text-lg sm:text-xl font-extrabold text-[#111827]">
+              Verified Customer Reviews Appear Here
+            </p>
+            <p className="text-sm text-[#4B5563] max-w-xl mx-auto leading-relaxed">
+              We only display real reviews submitted by actual buyers — no sample or demo testimonials.
+              Open any item in Stationery, Print Studio, or Gifts to leave the first verified review and product photo.
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {featuredReviews.map((rev) => (
             <article
@@ -1650,6 +1661,7 @@ export default function LandingPageApp() {
             </article>
           ))}
         </div>
+        )}
       </section>
 
       {/* Between-Section Live Offer Strip #3 */}

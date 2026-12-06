@@ -376,12 +376,20 @@ function ProductDetailModalContent({
                 </h2>
 
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#475569]">
-                  <span className="inline-flex items-center gap-1 font-semibold text-[#111827] tabular-nums">
-                    <Star className="w-3.5 h-3.5 fill-[#0F766E] text-[#0F766E]" />
-                    {product.rating.toFixed(1)}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{visibleReviews.length} reviews</span>
+                  {visibleReviews.length > 0 ? (
+                    <>
+                      <span className="inline-flex items-center gap-1 font-semibold text-[#111827] tabular-nums">
+                        <Star className="w-3.5 h-3.5 fill-[#0F766E] text-[#0F766E]" />
+                        {product.rating.toFixed(1)}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">
+                        {visibleReviews.length} {visibleReviews.length === 1 ? 'review' : 'reviews'}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="font-medium text-[#64748B]">No reviews yet</span>
+                  )}
                   <span aria-hidden="true">·</span>
                   {!available ? (
                     <span className="text-[#B91C1C] font-semibold">Out of stock</span>
